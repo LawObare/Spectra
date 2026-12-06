@@ -241,8 +241,39 @@ async def list_threads(
             limit,
             offset,
         )
-        threads = [await _get_thread(conn, int(row["thread_id"])) for row in rows]
-    return {"threads": [thread for thread in threads if thread is not None]}
+        if not rows:
+            return {"threads": []}
+        thread_ids = [int(row["thread_id"]) for row in rows]
+        reply_rows = await conn.fetch(
+            """
+            SELECT reply_id, thread_id, author_handle, moderator_verified, body, created_at
+            FROM discussion_replies
+            WHERE thread_id = ANY($1::bigint[])
+            ORDER BY created_at
+            """,
+            thread_ids,
+        )
+    replies_by_thread: dict[int, list[dict[str, Any]]] = {}
+    for reply in reply_rows:
+        tid = int(reply["thread_id"])
+        replies_by_thread.setdefault(tid, []).append(
+            {
+                "id": str(reply["reply_id"]),
+                "authorHandle": reply["author_handle"],
+                "isModerator": bool(reply["moderator_verified"]),
+                "timestampIso": reply["created_at"]
+                .astimezone(UTC)
+                .isoformat()
+                .replace("+00:00", "Z"),
+                "body": reply["body"],
+            }
+        )
+    return {
+        "threads": [
+            _thread_payload(row, replies_by_thread.get(int(row["thread_id"]), []))
+            for row in rows
+        ]
+    }
 
 
 @router.get("/stream")
