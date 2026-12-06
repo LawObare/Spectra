@@ -385,6 +385,7 @@ export const InstalledCutoutsModal: React.FC<{
   currentComparatorSectionId?: string | null;
   colorPalette: ComparatorColorPalette;
   subtitle?: string;
+  isLoading?: boolean;
   onSelect: (section: InstalledSection) => void;
 }> = React.memo(
   ({
@@ -395,6 +396,7 @@ export const InstalledCutoutsModal: React.FC<{
     currentComparatorSectionId = null,
     colorPalette,
     subtitle = 'Preview calibrated SPHEREx cutout stamps and select one to open.',
+    isLoading = false,
     onSelect,
   }) => {
     const [searchQuery, setSearchQuery] = useState('');
@@ -482,7 +484,7 @@ export const InstalledCutoutsModal: React.FC<{
           <div className="flex items-center justify-between gap-3 border-b border-neutral-800 bg-neutral-950 px-5 py-3.5">
             <div>
               <h2 id="installed-cutouts-modal-title" className="text-sm font-semibold text-white">
-                Browse Available Cutouts ({sections.length})
+                Browse Available Cutouts ({sections.length === 0 && isLoading ? '…' : sections.length})
               </h2>
               <p className="mt-0.5 text-[11px] text-slate-400">{subtitle}</p>
             </div>
@@ -535,7 +537,9 @@ export const InstalledCutoutsModal: React.FC<{
           <div className="max-h-[65vh] overflow-y-auto p-4">
             {sections.length === 0 ? (
               <div className="rounded-xl border border-dashed border-neutral-800 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
-                No cutout sections are available yet. Use Sky Navigator or &ldquo;Install &amp; Load Section Here&rdquo; to install a region.
+                {isLoading
+                  ? 'Loading installed cutout sections…'
+                  : 'No cutout sections are available yet. Use Sky Navigator or \u201cInstall & Load Section Here\u201d to install a region.'}
               </div>
             ) : filteredSections.length === 0 && !searchQuery.trim() ? (
               <div className="rounded-xl border border-dashed border-neutral-800 bg-slate-900/40 p-6 text-center text-xs text-slate-400">
