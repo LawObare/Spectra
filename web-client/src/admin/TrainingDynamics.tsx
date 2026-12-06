@@ -424,12 +424,20 @@ export const TrainingDynamics: React.FC = () => {
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
+
+    interface SafariGestureEvent extends UIEvent {
+      scale: number;
+      clientX: number;
+      clientY: number;
+    }
+
     const onWheel = (e: WheelEvent) => {
       const target = e.target as HTMLElement | null;
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault();
         const rect = vp.getBoundingClientRect();
-        const factor = Math.exp(-e.deltaY * 0.0025);
+        const clampedDelta = Math.max(-40, Math.min(40, e.deltaY));
+        const factor = Math.exp(-clampedDelta * 0.01);
         applyZoomAroundPoint(zoomRef.current * factor, e.clientX - rect.left, e.clientY - rect.top);
         return;
       }
@@ -449,12 +457,102 @@ export const TrainingDynamics: React.FC = () => {
         return next;
       });
     };
+
+    let gestureBaseZoom: number | null = null;
+    const onGestureStart = (rawEvent: Event) => {
+      rawEvent.preventDefault();
+      gestureBaseZoom = zoomRef.current;
+    };
+    const onGestureChange = (rawEvent: Event) => {
+      rawEvent.preventDefault();
+      if (gestureBaseZoom === null) return;
+      const e = rawEvent as SafariGestureEvent;
+      const rect = vp.getBoundingClientRect();
+      const gx = e.clientX ? e.clientX - rect.left : vp.clientWidth / 2;
+      const gy = e.clientY ? e.clientY - rect.top : vp.clientHeight / 2;
+      applyZoomAroundPoint(gestureBaseZoom * (e.scale || 1), gx, gy);
+    };
+    const onGestureEnd = () => {
+      gestureBaseZoom = null;
+    };
+
+    let pinchState: {
+      dist0: number;
+      midX0: number;
+      midY0: number;
+      zoom0: number;
+      pan0: { x: number; y: number };
+    } | null = null;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      panOriginRef.current = null;
+      setIsPanning(false);
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const rect = vp.getBoundingClientRect();
+      pinchState = {
+        dist0: Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY)),
+        midX0: (t0.clientX + t1.clientX) / 2 - rect.left,
+        midY0: (t0.clientY + t1.clientY) / 2 - rect.top,
+        zoom0: zoomRef.current || 1,
+        pan0: panRef.current,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !pinchState) return;
+      e.preventDefault();
+      const t0 = e.touches[0];
+      const t1 = e.touches[1];
+      const rect = vp.getBoundingClientRect();
+      const dist = Math.max(10, Math.hypot(t1.clientX - t0.clientX, t1.clientY - t0.clientY));
+      const midX = (t0.clientX + t1.clientX) / 2 - rect.left;
+      const midY = (t0.clientY + t1.clientY) / 2 - rect.top;
+      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, pinchState.zoom0 * (dist / pinchState.dist0)));
+      const worldX = (pinchState.midX0 - pinchState.pan0.x) / pinchState.zoom0;
+      const worldY = (pinchState.midY0 - pinchState.pan0.y) / pinchState.zoom0;
+      const nextPan = {
+        x: midX - worldX * nextZoom,
+        y: midY - worldY * nextZoom,
+      };
+      zoomRef.current = nextZoom;
+      panRef.current = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        pinchState = null;
+      }
+    };
+
     vp.addEventListener('wheel', onWheel, { passive: false });
-    return () => vp.removeEventListener('wheel', onWheel);
+    vp.addEventListener('gesturestart', onGestureStart as EventListener, { passive: false });
+    vp.addEventListener('gesturechange', onGestureChange as EventListener, { passive: false });
+    vp.addEventListener('gestureend', onGestureEnd as EventListener);
+    vp.addEventListener('touchstart', onTouchStart, { passive: false });
+    vp.addEventListener('touchmove', onTouchMove, { passive: false });
+    vp.addEventListener('touchend', onTouchEnd);
+    vp.addEventListener('touchcancel', onTouchEnd);
+
+    return () => {
+      vp.removeEventListener('wheel', onWheel);
+      vp.removeEventListener('gesturestart', onGestureStart as EventListener);
+      vp.removeEventListener('gesturechange', onGestureChange as EventListener);
+      vp.removeEventListener('gestureend', onGestureEnd as EventListener);
+      vp.removeEventListener('touchstart', onTouchStart);
+      vp.removeEventListener('touchmove', onTouchMove);
+      vp.removeEventListener('touchend', onTouchEnd);
+      vp.removeEventListener('touchcancel', onTouchEnd);
+    };
   }, [applyZoomAroundPoint]);
 
   const startCanvasPan = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    if (e.pointerType === 'touch' && !e.isPrimary) return;
     const target = e.target as HTMLElement;
     if (target.closest('[data-studio-card], button, input, select, textarea, a')) return;
     e.preventDefault();
@@ -1008,10 +1106,11 @@ export const TrainingDynamics: React.FC = () => {
       <div
         ref={viewportRef}
         onPointerDown={startCanvasPan}
-        className={`relative flex-1 min-h-[540px] overflow-hidden rounded-2xl border border-white/10 bg-[#080a0f] select-none ${
+        className={`relative flex-1 min-h-[540px] overflow-hidden rounded-2xl border border-white/10 bg-[#080a0f] select-none touch-none ${
           isPanning ? 'cursor-grabbing' : 'cursor-grab'
         }`}
         style={{
+          touchAction: 'none',
           backgroundImage: 'radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px)',
           backgroundSize: `${Math.max(10, 22 * zoom)}px ${Math.max(10, 22 * zoom)}px`,
           backgroundPosition: `${pan.x}px ${pan.y}px`,
@@ -1678,7 +1777,7 @@ export const TrainingDynamics: React.FC = () => {
         {/* Floating Bottom-Right Workspace Zoom HUD */}
         <div className="pointer-events-auto absolute bottom-3 right-3 z-30 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0d1016]/90 px-2.5 py-1.5 shadow-xl backdrop-blur">
           <span className="hidden sm:inline pr-1.5 border-r border-white/10 text-[10px] text-neutral-400">
-            Drag canvas · Ctrl+Scroll to zoom
+            Drag to pan · Pinch to zoom
           </span>
           <button
             type="button"
