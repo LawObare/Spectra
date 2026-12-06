@@ -40,11 +40,15 @@ interface SectionStoreSnapshot {
   installedSections: InstalledSection[];
   downloadingSections: DownloadingSection[];
   installError: string;
+  hasLoadedSections: boolean;
+  isLoadingSections: boolean;
 }
 
 export interface InstalledSectionState {
   installedSections: InstalledSection[];
   installError: string;
+  hasLoadedSections: boolean;
+  isLoadingSections: boolean;
 }
 
 export interface DownloadingSummaryState {
@@ -55,6 +59,38 @@ export interface DownloadingSummaryState {
 const MAX_CONCURRENT_INSTALLS = 2;
 const OBSERVER_ID_STORAGE_KEY = 'spx_observer_id';
 const OBSERVER_KEY_STORAGE_KEY = 'spx_observer_key';
+const INSTALLED_SECTIONS_CACHE_KEY = 'spx_installed_sections_cache_v1';
+
+function readCachedInstalledSections(): InstalledSection[] {
+  try {
+    const raw = localStorage.getItem(INSTALLED_SECTIONS_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is InstalledSection =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as InstalledSection).section_id === 'string' &&
+        typeof (item as InstalledSection).label === 'string' &&
+        typeof (item as InstalledSection).ra === 'number' &&
+        typeof (item as InstalledSection).dec === 'number' &&
+        typeof (item as InstalledSection).fov_arcsec === 'number' &&
+        (item as InstalledSection).status === 'ready'
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedInstalledSections(sections: InstalledSection[]): void {
+  try {
+    const readyOnly = sections.filter((section) => section.status === 'ready');
+    localStorage.setItem(INSTALLED_SECTIONS_CACHE_KEY, JSON.stringify(readyOnly));
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 function observerHeaders(): Record<string, string> {
   try {
@@ -80,16 +116,24 @@ const listeners = new Set<() => void>();
 const activeTaskStreamKeys = new Set<string>();
 const runningWorkerKeys = new Set<string>();
 let hasLoadedInitialSections = false;
+let inflightSectionsFetch: Promise<InstalledSection[]> | null = null;
+let sectionsFetchSeq = 0;
+
+const initialCachedSections = readCachedInstalledSections();
 
 let snapshot: SectionStoreSnapshot = {
-  installedSections: [],
+  installedSections: initialCachedSections,
   downloadingSections: [],
   installError: '',
+  hasLoadedSections: false,
+  isLoadingSections: true,
 };
 
 let cachedInstalledSlice: InstalledSectionState = {
   installedSections: snapshot.installedSections,
   installError: snapshot.installError,
+  hasLoadedSections: snapshot.hasLoadedSections,
+  isLoadingSections: snapshot.isLoadingSections,
 };
 
 let cachedDownloadSummarySlice: DownloadingSummaryState = {
@@ -110,11 +154,15 @@ function computeDownloadingGeometryKey(list: DownloadingSection[]): string {
 function syncDerivedSlices() {
   if (
     !Object.is(cachedInstalledSlice.installedSections, snapshot.installedSections) ||
-    !Object.is(cachedInstalledSlice.installError, snapshot.installError)
+    !Object.is(cachedInstalledSlice.installError, snapshot.installError) ||
+    !Object.is(cachedInstalledSlice.hasLoadedSections, snapshot.hasLoadedSections) ||
+    !Object.is(cachedInstalledSlice.isLoadingSections, snapshot.isLoadingSections)
   ) {
     cachedInstalledSlice = {
       installedSections: snapshot.installedSections,
       installError: snapshot.installError,
+      hasLoadedSections: snapshot.hasLoadedSections,
+      isLoadingSections: snapshot.isLoadingSections,
     };
   }
   const nextGeometryKey = computeDownloadingGeometryKey(snapshot.downloadingSections);
@@ -427,11 +475,39 @@ export async function fetchStaticSectionSpectrum(
   return spec ? { ...spec } : null;
 }
 
-export async function fetchInstalledSections(signal?: AbortSignal): Promise<InstalledSection[]> {
+async function runSectionsFetch(): Promise<InstalledSection[]> {
+  const seq = ++sectionsFetchSeq;
+  if (!snapshot.isLoadingSections) {
+    setSnapshot((prev) =>
+      prev.isLoadingSections ? prev : { ...prev, isLoadingSections: true }
+    );
+  }
+
+  let provisionalTimer: number | null = null;
+  if (snapshot.installedSections.length === 0 && typeof window !== 'undefined') {
+    provisionalTimer = window.setTimeout(() => {
+      void fetchStaticBenchmarkSections().then((staticSections) => {
+        if (
+          seq !== sectionsFetchSeq ||
+          staticSections.length === 0 ||
+          snapshot.installedSections.length > 0 ||
+          snapshot.hasLoadedSections
+        ) {
+          return;
+        }
+        setSnapshot((prev) =>
+          prev.installedSections.length > 0 || prev.hasLoadedSections
+            ? prev
+            : { ...prev, installedSections: staticSections }
+        );
+      });
+    }, 800);
+  }
+
   let list: InstalledSection[] = [];
   let apiResponded = false;
   try {
-    const res = await fetch('/api/sections', { signal, headers: observerHeaders() });
+    const res = await fetch('/api/sections', { headers: observerHeaders() });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     if (res.ok && !contentType.includes('text/html')) {
       const data = (await res.json()) as { sections?: InstalledSection[] };
@@ -440,22 +516,42 @@ export async function fetchInstalledSections(signal?: AbortSignal): Promise<Inst
         list = data.sections.map((section) => ({ ...section, scope: section.scope || 'shared' }));
       }
     }
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      return [];
+  } catch {
+    // Fall back to static benchmark manifest below
+  } finally {
+    if (provisionalTimer !== null) {
+      window.clearTimeout(provisionalTimer);
     }
   }
 
   if (!apiResponded) {
-    list = await fetchStaticBenchmarkSections(signal);
+    list = await fetchStaticBenchmarkSections();
+  }
+
+  if (seq !== sectionsFetchSeq) {
+    return list;
   }
 
   hasLoadedInitialSections = true;
-  setSnapshot((prev) =>
-    installedSectionListsEqual(prev.installedSections, list)
-      ? prev
-      : { ...prev, installedSections: list }
-  );
+  writeCachedInstalledSections(list);
+  setSnapshot((prev) => {
+    const nextSections = installedSectionListsEqual(prev.installedSections, list)
+      ? prev.installedSections
+      : list;
+    if (
+      nextSections === prev.installedSections &&
+      prev.hasLoadedSections &&
+      !prev.isLoadingSections
+    ) {
+      return prev;
+    }
+    return {
+      ...prev,
+      installedSections: nextSections,
+      hasLoadedSections: true,
+      isLoadingSections: false,
+    };
+  });
 
   // Re-attach to any in-flight backend install (e.g., after page reload) without restarting it
   list.forEach((sec) => {
@@ -496,6 +592,46 @@ export async function fetchInstalledSections(signal?: AbortSignal): Promise<Inst
   });
 
   return list;
+}
+
+export async function fetchInstalledSections(
+  signal?: AbortSignal,
+  options?: { force?: boolean }
+): Promise<InstalledSection[]> {
+  if (signal?.aborted) {
+    return [];
+  }
+
+  if (options?.force || !inflightSectionsFetch) {
+    const promise = runSectionsFetch().finally(() => {
+      if (inflightSectionsFetch === promise) {
+        inflightSectionsFetch = null;
+      }
+    });
+    inflightSectionsFetch = promise;
+  }
+
+  const currentPromise = inflightSectionsFetch;
+  if (!signal) {
+    return currentPromise;
+  }
+
+  return new Promise<InstalledSection[]>((resolve, reject) => {
+    const onAbort = () => {
+      resolve([]);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    currentPromise.then(
+      (result) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(result);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
 }
 
 export async function startSectionInstall(params: {
@@ -562,11 +698,11 @@ export async function uninstallSectionById(sectionId: string): Promise<void> {
     method: 'DELETE',
     headers: observerHeaders(),
   });
-  await fetchInstalledSections();
+  await fetchInstalledSections(undefined, { force: true });
 }
 
 export function refreshInstalledSections(): Promise<InstalledSection[]> {
-  return fetchInstalledSections();
+  return fetchInstalledSections(undefined, { force: true });
 }
 
 export function useInstalledSectionState() {
