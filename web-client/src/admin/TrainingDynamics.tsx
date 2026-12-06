@@ -112,6 +112,8 @@ interface WirePath {
 }
 
 const CUSTOM_PALETTE = ['#22d3ee', '#c084fc', '#f472b6', '#facc15', '#4ade80', '#fb923c'];
+const MIN_ZOOM = 0.35;
+const MAX_ZOOM = 1.5;
 
 export const TrainingDynamics: React.FC = () => {
   const globalState = useStudioGlobalState();
@@ -168,11 +170,19 @@ export const TrainingDynamics: React.FC = () => {
   const [fixClassId, setFixClassId] = useState<number>(0);
   const [savingFix, setSavingFix] = useState(false);
 
-  // Draggable linked-card canvas state
-  const canvasRef = useRef<HTMLDivElement>(null);
+  // Draggable linked-card canvas & zoom/pan workspace state
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const cardRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const portRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(0.85);
+  const zoomRef = useRef(0.85);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 24, y: 16 });
+  const panRef = useRef<{ x: number; y: number }>({ x: 24, y: 16 });
+  const [isPanning, setIsPanning] = useState(false);
+  const hasAutoFitRef = useRef(false);
   const dragOriginRef = useRef<{
     id: string;
     startClientX: number;
@@ -180,7 +190,16 @@ export const TrainingDynamics: React.FC = () => {
     origX: number;
     origY: number;
   } | null>(null);
+  const panOriginRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [wires, setWires] = useState<WirePath[]>([]);
+
+  zoomRef.current = zoom;
+  panRef.current = pan;
 
   useEffect(() => {
     try {
@@ -218,72 +237,254 @@ export const TrainingDynamics: React.FC = () => {
     else cardRefs.current.delete(id);
   }, []);
 
+  const setPortRef = useCallback((id: string, el: HTMLSpanElement | null) => {
+    if (el) portRefs.current.set(id, el);
+    else portRefs.current.delete(id);
+  }, []);
+
+  const applyZoomAroundPoint = useCallback(
+    (nextZoomRaw: number, viewportX: number, viewportY: number) => {
+      const prevZoom = zoomRef.current || 1;
+      const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoomRaw));
+      if (Math.abs(nextZoom - prevZoom) < 0.001) return;
+      const prevPan = panRef.current;
+      const worldX = (viewportX - prevPan.x) / prevZoom;
+      const worldY = (viewportY - prevPan.y) / prevZoom;
+      const nextPan = {
+        x: viewportX - worldX * nextZoom,
+        y: viewportY - worldY * nextZoom,
+      };
+      zoomRef.current = nextZoom;
+      panRef.current = nextPan;
+      setZoom(nextZoom);
+      setPan(nextPan);
+    },
+    []
+  );
+
+  const zoomByStep = useCallback(
+    (delta: number) => {
+      const vp = viewportRef.current;
+      const cx = vp ? vp.clientWidth / 2 : 400;
+      const cy = vp ? vp.clientHeight / 2 : 300;
+      applyZoomAroundPoint(zoomRef.current + delta, cx, cy);
+    },
+    [applyZoomAroundPoint]
+  );
+
+  const fitWorkspace = useCallback(() => {
+    const vp = viewportRef.current;
+    const stage = stageRef.current;
+    if (!vp || !stage) return;
+    const vpW = vp.clientWidth;
+    const vpH = vp.clientHeight;
+    if (vpW <= 0 || vpH <= 0) return;
+
+    const stageRect = stage.getBoundingClientRect();
+    const curScale = stage.offsetWidth > 0 ? stageRect.width / stage.offsetWidth : zoomRef.current || 1;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    cardRefs.current.forEach((card) => {
+      const r = card.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      const x1 = (r.left - stageRect.left) / curScale;
+      const y1 = (r.top - stageRect.top) / curScale;
+      const x2 = x1 + r.width / curScale;
+      const y2 = y1 + r.height / curScale;
+      minX = Math.min(minX, x1);
+      minY = Math.min(minY, y1);
+      maxX = Math.max(maxX, x2);
+      maxY = Math.max(maxY, y2);
+    });
+
+    if (!Number.isFinite(minX)) {
+      minX = 0;
+      minY = 0;
+      maxX = stage.offsetWidth || 1340;
+      maxY = stage.offsetHeight || 760;
+    }
+
+    const contentW = Math.max(300, maxX - minX);
+    const contentH = Math.max(300, maxY - minY);
+    const fitScale = Math.min(
+      1,
+      Math.max(MIN_ZOOM, Math.min((vpW - 48) / contentW, (vpH - 48) / contentH))
+    );
+    const nextPan = {
+      x: (vpW - contentW * fitScale) / 2 - minX * fitScale,
+      y: Math.max(16, (vpH - contentH * fitScale) / 2 - minY * fitScale),
+    };
+    zoomRef.current = fitScale;
+    panRef.current = nextPan;
+    setZoom(fitScale);
+    setPan(nextPan);
+  }, []);
+
   const recomputeWires = useCallback(() => {
-    const container = canvasRef.current;
-    const trainEl = cardRefs.current.get('train');
-    const previewEl = cardRefs.current.get('preview');
-    if (!container || !trainEl || !previewEl) {
+    const stage = stageRef.current;
+    if (!stage) {
       setWires([]);
       return;
     }
-    const cRect = container.getBoundingClientRect();
-    const tRect = trainEl.getBoundingClientRect();
-    const pRect = previewEl.getBoundingClientRect();
-
-    // Only draw horizontal bezier wires on wide desktop layouts where columns sit side by side
-    if (cRect.width < 900) {
+    const stageRect = stage.getBoundingClientRect();
+    if (stageRect.width <= 0) {
       setWires([]);
       return;
     }
+    const scale = stage.offsetWidth > 0 ? stageRect.width / stage.offsetWidth : zoomRef.current || 1;
 
-    const tInX = tRect.left - cRect.left;
-    const tInY = tRect.top - cRect.top + Math.min(110, tRect.height * 0.35);
-    const tOutX = tRect.right - cRect.left;
-    const tOutY = tRect.top - cRect.top + Math.min(110, tRect.height * 0.35);
-    const pInX = pRect.left - cRect.left;
-    const pInY = pRect.top - cRect.top + Math.min(110, pRect.height * 0.25);
+    const portCenter = (portId: string): { x: number; y: number } | null => {
+      const el = portRefs.current.get(portId);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) return null;
+      return {
+        x: (r.left + r.width / 2 - stageRect.left) / scale,
+        y: (r.top + r.height / 2 - stageRect.top) / scale,
+      };
+    };
+
+    const trainIn = portCenter('train-in');
+    const trainOut = portCenter('train-out');
+    const previewIn = portCenter('preview-in');
+    if (!trainIn || !trainOut || !previewIn) {
+      setWires([]);
+      return;
+    }
 
     const nextWires: WirePath[] = [];
     for (const cls of mergedClasses) {
-      const el = cardRefs.current.get(`class-${cls.id}`);
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      const x1 = r.right - cRect.left;
-      const y1 = r.top - cRect.top + r.height / 2;
-      const dx = Math.max(48, Math.abs(tInX - x1) * 0.52);
+      const out = portCenter(`class-${cls.id}-out`);
+      if (!out) continue;
+      const dx = Math.max(48, Math.min(240, Math.abs(trainIn.x - out.x) * 0.48));
       nextWires.push({
         id: `wire-class-${cls.id}`,
-        d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(tInX - dx).toFixed(1)} ${tInY.toFixed(1)}, ${tInX.toFixed(1)} ${tInY.toFixed(1)}`,
+        d: `M ${out.x.toFixed(1)} ${out.y.toFixed(1)} C ${(out.x + dx).toFixed(1)} ${out.y.toFixed(1)}, ${(trainIn.x - dx).toFixed(1)} ${trainIn.y.toFixed(1)}, ${trainIn.x.toFixed(1)} ${trainIn.y.toFixed(1)}`,
         color: cls.color,
         active: cls.count > 0,
       });
     }
 
-    const dx2 = Math.max(48, Math.abs(pInX - tOutX) * 0.52);
+    const dx2 = Math.max(48, Math.min(240, Math.abs(previewIn.x - trainOut.x) * 0.48));
     nextWires.push({
       id: 'wire-train-preview',
-      d: `M ${tOutX.toFixed(1)} ${tOutY.toFixed(1)} C ${(tOutX + dx2).toFixed(1)} ${tOutY.toFixed(1)}, ${(pInX - dx2).toFixed(1)} ${pInY.toFixed(1)}, ${pInX.toFixed(1)} ${pInY.toFixed(1)}`,
+      d: `M ${trainOut.x.toFixed(1)} ${trainOut.y.toFixed(1)} C ${(trainOut.x + dx2).toFixed(1)} ${trainOut.y.toFixed(1)}, ${(previewIn.x - dx2).toFixed(1)} ${previewIn.y.toFixed(1)}, ${previewIn.x.toFixed(1)} ${previewIn.y.toFixed(1)}`,
       color: '#38bdf8',
       active: true,
     });
     setWires(nextWires);
   }, [mergedClasses]);
 
+  const hasTrainedModel = Boolean(
+    runsData?.active_run || (runsData?.runs && runsData.runs.some((r) => r.is_promoted))
+  );
+
   useLayoutEffect(() => {
     recomputeWires();
-  }, [recomputeWires, offsets, dataset, showAdvanced, runsData?.runs.length, prediction]);
+    const rafId = window.requestAnimationFrame(() => recomputeWires());
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    recomputeWires,
+    offsets,
+    dataset,
+    showAdvanced,
+    runsData?.runs.length,
+    prediction,
+    hasTrainedModel,
+    testSectionId,
+    zoom,
+  ]);
 
   useEffect(() => {
-    const el = canvasRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (hasAutoFitRef.current || !dataset) return;
+    hasAutoFitRef.current = true;
+    const rafId = window.requestAnimationFrame(() => {
+      fitWorkspace();
+      recomputeWires();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [dataset, fitWorkspace, recomputeWires]);
+
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => recomputeWires());
-    ro.observe(el);
+    ro.observe(stage);
+    cardRefs.current.forEach((card) => ro.observe(card));
     window.addEventListener('resize', recomputeWires);
     return () => {
       ro.disconnect();
       window.removeEventListener('resize', recomputeWires);
     };
-  }, [recomputeWires]);
+  }, [recomputeWires, mergedClasses.length, hasTrainedModel]);
+
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const onWheel = (e: WheelEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = vp.getBoundingClientRect();
+        const factor = Math.exp(-e.deltaY * 0.0025);
+        applyZoomAroundPoint(zoomRef.current * factor, e.clientX - rect.left, e.clientY - rect.top);
+        return;
+      }
+
+      const scrollable = target?.closest('.overflow-y-auto, select, textarea') as HTMLElement | null;
+      if (scrollable && vp.contains(scrollable)) {
+        const canScrollDown =
+          e.deltaY > 0 && scrollable.scrollTop + scrollable.clientHeight < scrollable.scrollHeight - 1;
+        const canScrollUp = e.deltaY < 0 && scrollable.scrollTop > 1;
+        if (canScrollDown || canScrollUp) return;
+      }
+
+      e.preventDefault();
+      setPan((prev) => {
+        const next = { x: prev.x - e.deltaX, y: prev.y - e.deltaY };
+        panRef.current = next;
+        return next;
+      });
+    };
+    vp.addEventListener('wheel', onWheel, { passive: false });
+    return () => vp.removeEventListener('wheel', onWheel);
+  }, [applyZoomAroundPoint]);
+
+  const startCanvasPan = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-studio-card], button, input, select, textarea, a')) return;
+    e.preventDefault();
+    const curr = panRef.current;
+    panOriginRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: curr.x,
+      origY: curr.y,
+    };
+    setIsPanning(true);
+    const onMove = (ev: PointerEvent) => {
+      const origin = panOriginRef.current;
+      if (!origin) return;
+      const next = {
+        x: origin.origX + (ev.clientX - origin.startClientX),
+        y: origin.origY + (ev.clientY - origin.startClientY),
+      };
+      panRef.current = next;
+      setPan(next);
+    };
+    const onUp = () => {
+      panOriginRef.current = null;
+      setIsPanning(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
 
   const startCardDrag = useCallback(
     (cardId: string, e: React.PointerEvent<HTMLDivElement>) => {
@@ -301,8 +502,9 @@ export const TrainingDynamics: React.FC = () => {
       const onMove = (ev: PointerEvent) => {
         const origin = dragOriginRef.current;
         if (!origin) return;
-        const nx = origin.origX + (ev.clientX - origin.startClientX);
-        const ny = origin.origY + (ev.clientY - origin.startClientY);
+        const scale = zoomRef.current || 1;
+        const nx = origin.origX + (ev.clientX - origin.startClientX) / scale;
+        const ny = origin.origY + (ev.clientY - origin.startClientY) / scale;
         setOffsets((prev) => ({ ...prev, [origin.id]: { x: nx, y: ny } }));
       };
       const onUp = () => {
@@ -318,12 +520,6 @@ export const TrainingDynamics: React.FC = () => {
   );
 
   const hasCustomLayout = Object.values(offsets).some((o) => Math.abs(o.x) > 1 || Math.abs(o.y) > 1);
-
-  useEffect(() => {
-    if (installedSections.length === 0) {
-      void fetchInstalledSections();
-    }
-  }, [installedSections.length]);
 
   useEffect(() => {
     if (readySections.length > 0 && !sampleSectionId) {
@@ -342,6 +538,7 @@ export const TrainingDynamics: React.FC = () => {
         mutationsEnabled: data.mutations_enabled,
         requiresToken: data.requires_token,
         backendOnline: true,
+        hasLoadedMeta: true,
       });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not load dataset');
@@ -363,7 +560,6 @@ export const TrainingDynamics: React.FC = () => {
   }, [loadDataset, loadRuns, globalState.datasetRevision]);
 
   const isTraining = Boolean(runsData?.live.running);
-  const hasTrainedModel = Boolean(runsData?.active_run);
 
   // Zero-DB fast RAM polling while training is running; refresh full Postgres run list on completion
   useEffect(() => {
@@ -717,69 +913,121 @@ export const TrainingDynamics: React.FC = () => {
   };
 
   return (
-    <div
-      className="min-h-full p-4 sm:p-6"
-      style={{
-        backgroundImage: 'radial-gradient(rgba(148, 163, 184, 0.14) 1px, transparent 1px)',
-        backgroundSize: '22px 22px',
-      }}
-    >
-      <div className="max-w-[1680px] mx-auto space-y-4">
-        {/* Studio Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0d1016]/90 backdrop-blur px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <span className="font-semibold text-white">Teachable Sky Studio</span>
-            <span className="text-neutral-600">|</span>
-            <span className="text-neutral-400">
-              Drag any card header (<span className="font-mono text-neutral-300">⋮⋮</span>) to arrange ·{' '}
-              <strong className="text-white font-mono">{dataset?.total_examples ?? 0}</strong> labeled spectra across{' '}
-              <strong className="text-white font-mono">{mergedClasses.length}</strong> classes
-            </span>
-          </div>
-          <div className="flex items-center gap-2">
-            {hasCustomLayout && (
-              <button
-                type="button"
-                onClick={() => setOffsets({})}
-                className="rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-neutral-200 cursor-pointer"
-              >
-                Reset Layout
-              </button>
-            )}
+    <div className="h-full flex flex-col overflow-hidden p-3 sm:p-4 gap-3">
+      {/* Studio Toolbar */}
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0d1016]/90 backdrop-blur px-4 py-2.5">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <span className="font-semibold text-white">Teachable Sky Studio</span>
+          <span className="text-neutral-600">|</span>
+          <span className="text-neutral-400">
+            Drag any card (<span className="font-mono text-neutral-300">⋮⋮</span>) or drag canvas ·{' '}
+            <strong className="text-white font-mono">{dataset?.total_examples ?? 0}</strong> labeled spectra across{' '}
+            <strong className="text-white font-mono">{mergedClasses.length}</strong> classes
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-white/15 bg-black/40 p-0.5 text-[11px]">
             <button
               type="button"
-              disabled={seedingDemo}
-              onClick={handleSeedDemo}
-              className="rounded-lg border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200 cursor-pointer disabled:opacity-50"
+              onClick={() => zoomByStep(-0.12)}
+              className="rounded px-2 py-0.5 font-mono text-neutral-300 hover:bg-white/[0.08] hover:text-white cursor-pointer"
+              title="Zoom out workspace"
             >
-              {seedingDemo ? 'Seeding…' : 'Seed Demo (60)'}
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                zoomRef.current = 1;
+                setZoom(1);
+              }}
+              className="rounded px-2 py-0.5 font-mono text-neutral-200 hover:bg-white/[0.08] cursor-pointer tabular-nums"
+              title="Reset zoom to 100%"
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomByStep(0.12)}
+              className="rounded px-2 py-0.5 font-mono text-neutral-300 hover:bg-white/[0.08] hover:text-white cursor-pointer"
+              title="Zoom in workspace"
+            >
+              +
+            </button>
+            <button
+              type="button"
+              onClick={fitWorkspace}
+              className="ml-0.5 border-l border-white/10 px-2 py-0.5 text-[10px] font-medium text-sky-300 hover:bg-white/[0.08] cursor-pointer"
+              title="Fit all cards into workspace"
+            >
+              Fit View
             </button>
           </div>
+          {hasCustomLayout && (
+            <button
+              type="button"
+              onClick={() => {
+                setOffsets({});
+                window.requestAnimationFrame(() => fitWorkspace());
+              }}
+              className="rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-neutral-200 cursor-pointer"
+            >
+              Reset Layout
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={seedingDemo}
+            onClick={handleSeedDemo}
+            className="rounded-lg border border-amber-400/40 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1 text-[11px] font-medium text-amber-200 cursor-pointer disabled:opacity-50"
+          >
+            {seedingDemo ? 'Seeding…' : 'Seed Demo (60)'}
+          </button>
         </div>
+      </div>
 
-        {/* Status banners */}
-        {actionError && (
-          <div className="flex items-center justify-between rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
-            <span>{actionError}</span>
-            <button type="button" onClick={() => setActionError(null)} className="text-red-300 hover:text-white">
-              ×
-            </button>
-          </div>
-        )}
-        {actionNotice && (
-          <div className="flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
-            <span>{actionNotice}</span>
-            <button type="button" onClick={() => setActionNotice(null)} className="text-emerald-300 hover:text-white">
-              ×
-            </button>
-          </div>
-        )}
+      {/* Status banners */}
+      {actionError && (
+        <div className="shrink-0 flex items-center justify-between rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-2.5 text-xs text-red-200">
+          <span>{actionError}</span>
+          <button type="button" onClick={() => setActionError(null)} className="text-red-300 hover:text-white">
+            ×
+          </button>
+        </div>
+      )}
+      {actionNotice && (
+        <div className="shrink-0 flex items-center justify-between rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-200">
+          <span>{actionNotice}</span>
+          <button type="button" onClick={() => setActionNotice(null)} className="text-emerald-300 hover:text-white">
+            ×
+          </button>
+        </div>
+      )}
 
-        {/* INTERACTIVE DRAGGABLE LINKED-CARD CANVAS */}
-        <div ref={canvasRef} className="relative min-h-[760px]">
-          {/* Dynamic SVG Curved Connector Wires */}
+      {/* ZOOMABLE & PANNABLE WORKSPACE VIEWPORT */}
+      <div
+        ref={viewportRef}
+        onPointerDown={startCanvasPan}
+        className={`relative flex-1 min-h-[540px] overflow-hidden rounded-2xl border border-white/10 bg-[#080a0f] select-none ${
+          isPanning ? 'cursor-grabbing' : 'cursor-grab'
+        }`}
+        style={{
+          backgroundImage: 'radial-gradient(rgba(148, 163, 184, 0.16) 1px, transparent 1px)',
+          backgroundSize: `${Math.max(10, 22 * zoom)}px ${Math.max(10, 22 * zoom)}px`,
+          backgroundPosition: `${pan.x}px ${pan.y}px`,
+        }}
+      >
+        <div
+          ref={stageRef}
+          className="relative w-[1340px] p-8 select-text"
+          style={{
+            transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            transformOrigin: '0 0',
+          }}
+        >
+          {/* Dynamic SVG Curved Connector Wires (inside transformed stage so zoom/pan stay locked) */}
           <svg
-            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible z-0"
+            className="pointer-events-none absolute inset-0 h-full w-full overflow-visible z-[5]"
             aria-hidden="true"
           >
             {wires.map((w) => (
@@ -788,23 +1036,24 @@ export const TrainingDynamics: React.FC = () => {
                   d={w.d}
                   fill="none"
                   stroke={w.color}
-                  strokeWidth={w.active ? 2.2 : 1.4}
-                  strokeOpacity={w.active ? 0.55 : 0.22}
+                  strokeWidth={w.active ? 2.4 : 1.5}
+                  strokeOpacity={w.active ? 0.65 : 0.28}
                   strokeDasharray={isTraining ? '6 6' : w.active ? undefined : '4 4'}
                 />
               </g>
             ))}
           </svg>
 
-          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+          <div className="relative z-10 grid grid-cols-12 gap-14 items-start">
             {/* LEFT COLUMN: SEPARATE DRAGGABLE SKY CLASS CARDS + ADD A CLASS */}
-            <div className="lg:col-span-4 space-y-3.5">
+            <div className="col-span-4 space-y-3.5">
               {mergedClasses.map((cls, clsIdx) => {
                 const cardId = `class-${cls.id}`;
                 const clsExamples = (dataset?.examples || []).filter((e) => e.class_id === cls.id);
                 return (
                   <div
                     key={cls.id}
+                    data-studio-card="true"
                     data-tour={clsIdx === 0 ? 'studio-class-cards' : undefined}
                     ref={(el) => setCardRef(cardId, el)}
                     style={getCardStyle(cardId)}
@@ -816,7 +1065,8 @@ export const TrainingDynamics: React.FC = () => {
                   >
                     {/* Right-edge Output Anchor Port */}
                     <span
-                      className="hidden lg:block absolute -right-2 top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] shadow"
+                      ref={(el) => setPortRef(`class-${cls.id}-out`, el)}
+                      className="block absolute -right-[7px] top-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] shadow z-20"
                       style={{ backgroundColor: cls.color }}
                       aria-hidden="true"
                     />
@@ -933,8 +1183,9 @@ export const TrainingDynamics: React.FC = () => {
             </div>
 
             {/* MIDDLE COLUMN: DRAGGABLE TRAINING CARD */}
-            <div className="lg:col-span-4 lg:mt-24">
+            <div className="col-span-4 mt-20">
               <div
+                data-studio-card="true"
                 data-tour="studio-train-card"
                 ref={(el) => setCardRef('train', el)}
                 style={getCardStyle('train')}
@@ -946,11 +1197,13 @@ export const TrainingDynamics: React.FC = () => {
               >
                 {/* Left Input Port + Right Output Port */}
                 <span
-                  className="hidden lg:block absolute -left-2 top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow"
+                  ref={(el) => setPortRef('train-in', el)}
+                  className="block absolute -left-[7px] top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow z-20"
                   aria-hidden="true"
                 />
                 <span
-                  className="hidden lg:block absolute -right-2 top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow"
+                  ref={(el) => setPortRef('train-out', el)}
+                  className="block absolute -right-[7px] top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow z-20"
                   aria-hidden="true"
                 />
 
@@ -1198,8 +1451,9 @@ export const TrainingDynamics: React.FC = () => {
             </div>
 
             {/* RIGHT COLUMN: DRAGGABLE PREVIEW / TEST LIVE CARD */}
-            <div className="lg:col-span-4 lg:mt-10">
+            <div className="col-span-4 mt-10">
               <div
+                data-studio-card="true"
                 data-tour="studio-preview-card"
                 ref={(el) => setCardRef('preview', el)}
                 style={getCardStyle('preview')}
@@ -1211,7 +1465,8 @@ export const TrainingDynamics: React.FC = () => {
               >
                 {/* Left Input Anchor Port */}
                 <span
-                  className="hidden lg:block absolute -left-2 top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow"
+                  ref={(el) => setPortRef('preview-in', el)}
+                  className="block absolute -left-[7px] top-[96px] h-3.5 w-3.5 rounded-full border-2 border-[#0B0C0E] bg-sky-400 shadow z-20"
                   aria-hidden="true"
                 />
 
@@ -1418,6 +1673,40 @@ export const TrainingDynamics: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Floating Bottom-Right Workspace Zoom HUD */}
+        <div className="pointer-events-auto absolute bottom-3 right-3 z-30 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#0d1016]/90 px-2.5 py-1.5 shadow-xl backdrop-blur">
+          <span className="hidden sm:inline pr-1.5 border-r border-white/10 text-[10px] text-neutral-400">
+            Drag canvas · Ctrl+Scroll to zoom
+          </span>
+          <button
+            type="button"
+            onClick={() => zoomByStep(-0.12)}
+            className="rounded px-1.5 py-0.5 font-mono text-xs text-neutral-300 hover:bg-white/[0.1] hover:text-white cursor-pointer"
+            title="Zoom out"
+          >
+            −
+          </button>
+          <span className="min-w-[40px] text-center font-mono text-[11px] text-neutral-200 tabular-nums">
+            {Math.round(zoom * 100)}%
+          </span>
+          <button
+            type="button"
+            onClick={() => zoomByStep(0.12)}
+            className="rounded px-1.5 py-0.5 font-mono text-xs text-neutral-300 hover:bg-white/[0.1] hover:text-white cursor-pointer"
+            title="Zoom in"
+          >
+            +
+          </button>
+          <button
+            type="button"
+            onClick={fitWorkspace}
+            className="ml-0.5 rounded bg-sky-500/20 border border-sky-400/35 px-2 py-0.5 text-[10px] font-medium text-sky-200 hover:bg-sky-500/30 cursor-pointer"
+            title="Fit all cards in view"
+          >
+            Fit
+          </button>
         </div>
       </div>
 
