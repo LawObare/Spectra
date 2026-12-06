@@ -18,12 +18,85 @@ function normalizeThread<TThread extends IdentifiedThread>(value: unknown): TThr
   return { ...thread, id: String(id) } as TThread;
 }
 
+const FORUM_CACHE_KEY = 'spx_forum_threads_cache_v1';
+let cachedForumThreads: unknown[] | null = null;
+let inflightForumFetch: Promise<{ threads: unknown[]; error: string | null }> | null = null;
+
+function readCachedThreads(): unknown[] {
+  if (cachedForumThreads) return cachedForumThreads;
+  try {
+    const raw = localStorage.getItem(FORUM_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    cachedForumThreads = parsed;
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedThreads(rows: unknown[]): void {
+  const capped = rows.slice(0, 50);
+  cachedForumThreads = capped;
+  try {
+    localStorage.setItem(FORUM_CACHE_KEY, JSON.stringify(capped));
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
+export async function prefetchDiscussions(): Promise<{ threads: unknown[]; error: string | null }> {
+  if (inflightForumFetch) return inflightForumFetch;
+
+  let promise: Promise<{ threads: unknown[]; error: string | null }> | null = null;
+  promise = (async () => {
+    try {
+      const response = await fetch('/api/forum/threads');
+      if (!response.ok) {
+        return {
+          threads: readCachedThreads(),
+          error: `Forum API returned HTTP ${response.status}`,
+        };
+      }
+      const payload: unknown = await response.json();
+      const rows = Array.isArray(payload)
+        ? payload
+        : typeof payload === 'object' && payload !== null && 'threads' in payload
+          ? (payload as { threads: unknown }).threads
+          : [];
+      if (!Array.isArray(rows)) {
+        return { threads: readCachedThreads(), error: null };
+      }
+      writeCachedThreads(rows);
+      return { threads: rows, error: null };
+    } catch (err: unknown) {
+      return {
+        threads: readCachedThreads(),
+        error: err instanceof Error ? err.message : 'Unable to reach forum API',
+      };
+    } finally {
+      if (inflightForumFetch === promise) {
+        inflightForumFetch = null;
+      }
+    }
+  })();
+
+  inflightForumFetch = promise;
+  return promise;
+}
+
 export function useRealtimeDiscussions<TThread extends IdentifiedThread>(
   initialThreads: TThread[] = []
 ) {
-  const [threads, setThreads] = useState<TThread[]>(initialThreads);
+  const [threads, setThreads] = useState<TThread[]>(() => {
+    const cached = readCachedThreads()
+      .map((row) => normalizeThread<TThread>(row))
+      .filter((row): row is TThread => row !== null);
+    return cached.length > 0 ? cached : initialThreads;
+  });
   const [sseConnected, setSseConnected] = useState(false);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => readCachedThreads().length === 0 && initialThreads.length === 0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,40 +104,25 @@ export function useRealtimeDiscussions<TThread extends IdentifiedThread>(
     const upsertThread = (thread: TThread) => {
       setThreads((current) => {
         const exists = current.some((item) => item.id === thread.id);
-        return exists
+        const next = exists
           ? current.map((item) => (item.id === thread.id ? thread : item))
           : [thread, ...current];
+        writeCachedThreads(next);
+        return next;
       });
     };
 
-    void fetch('/api/forum/threads')
-      .then(async (response) => {
-        if (!response.ok) {
-          if (active) setLoadError(`Forum API returned HTTP ${response.status}`);
-          return;
-        }
-        const payload: unknown = await response.json();
-        const rows = Array.isArray(payload)
-          ? payload
-          : typeof payload === 'object' && payload !== null && 'threads' in payload
-            ? (payload as { threads: unknown }).threads
-            : [];
-        if (!active || !Array.isArray(rows)) return;
-
-        const normalized = rows
-          .map((row) => normalizeThread<TThread>(row))
-          .filter((row): row is TThread => row !== null);
+    void prefetchDiscussions().then(({ threads: rows, error }) => {
+      if (!active) return;
+      const normalized = rows
+        .map((row) => normalizeThread<TThread>(row))
+        .filter((row): row is TThread => row !== null);
+      if (normalized.length > 0 || !error) {
         setThreads(normalized);
-        setLoadError(null);
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setLoadError(err instanceof Error ? err.message : 'Unable to reach forum API');
-        }
-      })
-      .finally(() => {
-        if (active) setIsLoading(false);
-      });
+      }
+      setLoadError(error && normalized.length === 0 ? error : null);
+      setIsLoading(false);
+    });
 
     if (typeof EventSource === 'undefined') {
       return () => {
