@@ -515,7 +515,7 @@ export const MolecularIceStudio: React.FC = () => {
   const [mode, setMode] = useState<'transmission' | 'raw' | 'tau'>('transmission');
   const [waveZoom, setWaveZoom] = useState<'ice' | 'full'>('ice');
   const [sourceMode, setSourceMode] = useState<'installed' | 'live'>('installed');
-  const { installedSections } = useInstalledSectionState();
+  const { installedSections, hasLoadedSections } = useInstalledSectionState();
   const [selectedSectionId, setSelectedSectionId] = useState<string>('');
   const [isCutoutBrowserOpen, setIsCutoutBrowserOpen] = useState(false);
   const [forceFullResolutionKey, setForceFullResolutionKey] = useState<string | null>(null);
@@ -546,6 +546,7 @@ export const MolecularIceStudio: React.FC = () => {
     () => installedSections.filter((s) => s.status === 'ready'),
     [installedSections]
   );
+  const isInitialSectionsLoading = !hasLoadedSections && readyInstalledSections.length === 0;
 
   const activeInstalledSection = useMemo(
     () => readyInstalledSections.find((s) => s.section_id === selectedSectionId) || null,
@@ -604,12 +605,6 @@ export const MolecularIceStudio: React.FC = () => {
     },
     [setProbedPixel, setProbeSkyPosition, setUrlProbeX, setUrlProbeY]
   );
-
-  useEffect(() => {
-    if (installedSections.length === 0) {
-      void fetchInstalledSections();
-    }
-  }, [installedSections.length]);
 
   useEffect(() => {
     if (readyInstalledSections.length === 0) {
@@ -1188,7 +1183,9 @@ export const MolecularIceStudio: React.FC = () => {
                 sizeVariant="xs"
                 aria-label="Ice spectrum source mode"
               >
-                <option value="installed">Available Cutouts ({readyInstalledSections.length})</option>
+                <option value="installed">
+                  Available Cutouts ({isInitialSectionsLoading ? '…' : readyInstalledSections.length})
+                </option>
                 <option value="live">Icy Cloud Sightlines</option>
               </Select>
             </div>
@@ -1998,6 +1995,7 @@ export const MolecularIceStudio: React.FC = () => {
         currentComparatorSectionId={currentSelectedSection?.section_id || null}
         colorPalette={colorPalette}
         subtitle="Preview calibrated SPHEREx cutout stamps and select one for molecular ice analysis."
+        isLoading={isInitialSectionsLoading}
         onSelect={handleSelectInstalledSection}
       />
     </div>
