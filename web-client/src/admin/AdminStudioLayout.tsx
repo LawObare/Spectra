@@ -20,6 +20,7 @@ import {
   useStudioGlobalState,
 } from './hooks/useStudioApi';
 import { useWalkthroughStore } from '../store/useWalkthroughStore';
+import { fetchInstalledSections } from '../lib/installedSections';
 
 const TrainTestStudioPage = lazy(() =>
   import('./TrainingDynamics').then((m) => ({ default: m.TrainingDynamics }))
@@ -71,10 +72,15 @@ export const AdminLayout: React.FC = () => {
         mutationsEnabled: Boolean(data.mutations_enabled),
         requiresToken: Boolean(data.requires_token),
         backendOnline: true,
+        hasLoadedMeta: true,
       });
     } catch {
-      updateStudioGlobalMeta({ backendOnline: false });
+      updateStudioGlobalMeta({ backendOnline: false, hasLoadedMeta: true });
     }
+  }, []);
+
+  useEffect(() => {
+    void fetchInstalledSections();
   }, []);
 
   useEffect(() => {
