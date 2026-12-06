@@ -12,6 +12,7 @@ interface StudioGlobalState {
   mutationsEnabled: boolean;
   requiresToken: boolean;
   backendOnline: boolean;
+  hasLoadedMeta: boolean;
   datasetRevision: number;
 }
 
@@ -23,6 +24,7 @@ let state: StudioGlobalState = {
   mutationsEnabled: true,
   requiresToken: false,
   backendOnline: true,
+  hasLoadedMeta: false,
   datasetRevision: 0,
 };
 
