@@ -16,6 +16,8 @@ import { MissionLaunchpad } from './components/MissionLaunchpad';
 import { MajorDiscovery } from './components/MajorDiscoveriesData';
 import { CandidateCatalogDrawer, CatalogTarget } from './components/CandidateCatalogDrawer';
 import { WalkthroughOverlay } from './components/WalkthroughOverlay';
+import { fetchInstalledSections } from './lib/installedSections';
+import { prefetchDiscussions } from './hooks/useRealtimeDiscussions';
 
 const CelestialNavigator = lazy(() =>
   import('./tabs/CelestialNavigator').then((module) => ({ default: module.CelestialNavigator }))
@@ -81,6 +83,11 @@ export const PublicExplorerPortal: React.FC = () => {
     const step = s.steps[s.stepIndex];
     return step?.routePrefix === '/explore' ? step.tab : undefined;
   });
+
+  useEffect(() => {
+    void fetchInstalledSections();
+    void prefetchDiscussions();
+  }, []);
 
   useEffect(() => {
     if (isWalkthroughOpen) {
