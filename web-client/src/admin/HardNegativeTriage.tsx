@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CutoutProbeMinimap } from '../components/CutoutProbeMinimap';
 import type { InstalledSection } from '../lib/installedSections';
 import {
@@ -42,21 +42,36 @@ interface ReviewQueueResponse {
   confusion_matrix: number[][] | null;
 }
 
+let cachedReviewQueue: ReviewQueueResponse | null = null;
+let cachedReviewSelectedId: string | null = null;
+
 export const HardNegativeTriage: React.FC = () => {
   const globalState = useStudioGlobalState();
-  const [queue, setQueue] = useState<ReviewQueueResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [queue, setQueue] = useState<ReviewQueueResponse | null>(() => cachedReviewQueue);
+  const [loading, setLoading] = useState(() => cachedReviewQueue === null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => cachedReviewSelectedId);
   const [probePixel, setProbePixel] = useState<{ x: number; y: number }>({ x: 24, y: 24 });
   const [savingClassId, setSavingClassId] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
+
+  useEffect(() => {
+    cachedReviewQueue = queue;
+  }, [queue]);
+
+  useEffect(() => {
+    cachedReviewSelectedId = selectedId;
+  }, [selectedId]);
 
   const loadQueue = useCallback(async (silent = false) => {
+    const seq = ++loadSeqRef.current;
     if (!silent) setLoading(true);
     setErrorMsg(null);
     try {
       const data = await studioFetchJson<ReviewQueueResponse>('/api/admin/review-queue');
+      if (seq !== loadSeqRef.current) return;
+      cachedReviewQueue = data;
       setQueue(data);
       if (data.items.length > 0) {
         setSelectedId((prev) =>
@@ -64,9 +79,10 @@ export const HardNegativeTriage: React.FC = () => {
         );
       }
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'Could not load review queue');
     } finally {
-      if (!silent) setLoading(false);
+      if (!silent && seq === loadSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -158,7 +174,6 @@ export const HardNegativeTriage: React.FC = () => {
           : prev
       );
       bumpStudioDatasetRevision();
-      void loadQueue(true);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Could not save label');
     } finally {
