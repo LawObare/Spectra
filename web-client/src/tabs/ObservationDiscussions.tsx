@@ -106,6 +106,77 @@ const CLASSIFICATION_SHORTCUTS: ClassificationShortcut[] = [
   },
 ];
 
+const AVATAR_TONES = [
+  'border-sky-500/40 bg-sky-500/15 text-sky-300',
+  'border-amber-500/40 bg-amber-500/15 text-amber-300',
+  'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
+  'border-violet-500/40 bg-violet-500/15 text-violet-300',
+  'border-rose-500/40 bg-rose-500/15 text-rose-300',
+  'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+];
+
+function avatarToneForHandle(handle: string): string {
+  let hash = 0;
+  for (let i = 0; i < handle.length; i += 1) {
+    hash = (hash * 31 + handle.charCodeAt(i)) | 0;
+  }
+  return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
+}
+
+function formatRelativeTime(iso: string): string {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return iso.slice(0, 10);
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay === 1) return 'Yesterday';
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+interface DiscoveryStarter {
+  id: string;
+  label: string;
+  title: string;
+  body: string;
+  shortcutId: string;
+}
+
+const DISCOVERY_STARTERS: DiscoveryStarter[] = [
+  {
+    id: 'starter-mover',
+    label: 'Spotted a mover',
+    title: 'Possible moving object across epochs',
+    body: 'I noticed a point source shifting position between passes here — can anyone confirm if it shows a clean dipole in difference mode?',
+    shortcutId: 'mover',
+  },
+  {
+    id: 'starter-variable',
+    label: 'Star dimmed or flared',
+    title: 'Brightness change between SPHEREx passes',
+    body: 'This star looks noticeably brighter or dimmer compared to the baseline pass. Curious if others see the same flux jump in D1–D5.',
+    shortcutId: 'variable',
+  },
+  {
+    id: 'starter-ice',
+    label: 'Unusual ice / spectrum',
+    title: 'Interesting absorption dip in 3–4.7 µm',
+    body: 'Seeing a strong absorption feature in the near-infrared spectrum here — could be water or CO₂ ice along the line of sight.',
+    shortcutId: 'ice_source',
+  },
+  {
+    id: 'starter-eyes',
+    label: 'Second pair of eyes',
+    title: 'Looking for a quick second opinion on this field',
+    body: 'Not sure if this feature is a real astrophysical source or a detector artifact/blend. Would love another explorer to take a look!',
+    shortcutId: 'blend_artifact',
+  },
+];
+
 // Web Crypto API identity generator (satisfies DESIGN.md §6)
 function ensureZeroAuthIdentity(): { observerId: string; observerKey: string; handle: string } {
   let obsId = localStorage.getItem('spx_observer_id');
@@ -886,9 +957,33 @@ const SkyPatchPreview: React.FC<{
   const [isHoverBlinking, setIsHoverBlinking] = useState(false);
   const [surveyStage, setSurveyStage] = useState<'2mass' | 'dss2' | 'offline'>('2mass');
   const [stampMetrics, setStampMetrics] = useState<StampRenderMetrics | null>(null);
+  const [isNearViewport, setIsNearViewport] = useState<boolean>(() =>
+    Boolean(tensorSource && STAMP_TENSOR_LRU.has(tensorSource.cacheKey))
+  );
 
+  const containerRef = useRef<HTMLDivElement>(null);
   const stampCanvasRef = useRef<HTMLCanvasElement>(null);
   const offlineCanvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    if (isNearViewport) return;
+    const node = containerRef.current;
+    if (!node || typeof IntersectionObserver === 'undefined') {
+      setIsNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setIsNearViewport(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '240px' }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [isNearViewport]);
 
   useEffect(() => {
     let cancelled = false;
@@ -901,6 +996,9 @@ const SkyPatchPreview: React.FC<{
     if (cached) {
       setTensor(cached);
       setViewMode('tensor');
+      return;
+    }
+    if (!isNearViewport) {
       return;
     }
     void fetchAndDecodeStampTensor(
@@ -920,7 +1018,7 @@ const SkyPatchPreview: React.FC<{
     return () => {
       cancelled = true;
     };
-  }, [tensorSource]);
+  }, [isNearViewport, tensorSource]);
 
   useEffect(() => {
     if (!isHoverBlinking || stampMode !== 'blink' || viewMode !== 'tensor') return;
@@ -955,7 +1053,7 @@ const SkyPatchPreview: React.FC<{
   )}&dec=${encodeURIComponent(String(thread.dec))}&projection=TAN&format=jpg`;
 
   return (
-    <div className="border-b border-border/70 bg-[#060911]">
+    <div ref={containerRef} className="border-b border-border/70 bg-[#060911]">
       {viewMode === 'tensor' && tensor ? (
         <div
           className="flex flex-col sm:flex-row items-stretch"
@@ -1048,7 +1146,11 @@ const SkyPatchPreview: React.FC<{
         </div>
       ) : (
         <div className="relative h-44 sm:h-48 w-full overflow-hidden group">
-          {surveyStage === 'offline' ? (
+          {!isNearViewport ? (
+            <div className="flex h-full w-full items-center justify-center bg-[#060911] font-mono text-[10px] text-muted-foreground">
+              Preparing sky cutout…
+            </div>
+          ) : surveyStage === 'offline' ? (
             <canvas ref={offlineCanvasRef} className="block h-full w-full" />
           ) : (
             <>
@@ -1148,6 +1250,7 @@ export const ObservationDiscussions: React.FC = () => {
   const [feedSort, setFeedSort] = useState<'latest' | 'top'>('latest');
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [tagFilter, setTagFilter] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [newTitle, setNewTitle] = useState<string>('');
   const [newBody, setNewBody] = useState<string>('');
   const [newClass, setNewClass] = useState<string>('moving_brown_dwarf');
@@ -1171,6 +1274,22 @@ export const ObservationDiscussions: React.FC = () => {
     () => threads.filter((t) => t.isModerator).length,
     [threads]
   );
+
+  const totalRepliesCount = useMemo(
+    () => threads.reduce((acc, t) => acc + t.replies.length, 0),
+    [threads]
+  );
+
+  const uniqueExplorersCount = useMemo(() => {
+    const handles = new Set<string>();
+    for (const t of threads) {
+      handles.add(t.authorHandle);
+      for (const r of t.replies) {
+        handles.add(r.authorHandle);
+      }
+    }
+    return handles.size;
+  }, [threads]);
 
   const classCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -1204,6 +1323,7 @@ export const ObservationDiscussions: React.FC = () => {
   }, [threads]);
 
   const filteredThreads = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
     const matching = threads.filter((t) => {
       if (scopeFilter === 'TARGET' && Math.hypot(t.ra - ra, t.dec - dec) > 1.5) {
         return false;
@@ -1220,6 +1340,10 @@ export const ObservationDiscussions: React.FC = () => {
       ) {
         return false;
       }
+      if (q) {
+        const hay = `${t.title} ${t.body} ${t.targetName} ${t.authorHandle} ${(t.hashtags ?? []).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
       return true;
     });
     if (feedSort === 'top') {
@@ -1230,7 +1354,7 @@ export const ObservationDiscussions: React.FC = () => {
       );
     }
     return matching;
-  }, [classFilter, dec, feedSort, ra, scopeFilter, tagFilter, threads]);
+  }, [classFilter, dec, feedSort, ra, scopeFilter, searchQuery, tagFilter, threads]);
 
   // Submit new observation thread (attaches X-Observer-ID and X-Observer-Key per SPECIFICATION.md §3.3)
   const handleCreateThread = async (e: React.FormEvent) => {
@@ -1478,12 +1602,17 @@ export const ObservationDiscussions: React.FC = () => {
           aria-label="Forum Navigation and Archives"
           className="flex w-full lg:w-[236px] xl:w-[252px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-border/80 bg-card/55 backdrop-blur-md lg:overflow-y-auto px-3.5 py-3 lg:py-4 gap-3 lg:gap-5"
         >
-          {/* Feed Navigation Views (modeled on My Feed / Groups / Bookmarks) */}
+          {/* Feed Navigation Views */}
+          <div className="hidden lg:block px-1">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Community Rooms
+            </h3>
+          </div>
           <nav className="flex flex-row lg:flex-col gap-1.5 lg:gap-1 overflow-x-auto" aria-label="Feed Scope">
             <button
               type="button"
               onClick={() => setScopeFilter('ALL')}
-              title="Show community sky observations across the whole survey"
+              title="Show community sky discoveries across the whole survey"
               className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
                 scopeFilter === 'ALL'
                   ? 'bg-secondary text-foreground'
@@ -1494,7 +1623,7 @@ export const ObservationDiscussions: React.FC = () => {
                 <svg className="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l9-8 9 8v8a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-8z" />
                 </svg>
-                All Sky Feed
+                All Discoveries
               </span>
               <span className="rounded-full bg-background/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
                 {threads.length}
@@ -1504,7 +1633,7 @@ export const ObservationDiscussions: React.FC = () => {
             <button
               type="button"
               onClick={() => setScopeFilter('TARGET')}
-              title="Filter notes posted near your currently selected sky coordinates"
+              title="Filter chats posted near your currently selected sky coordinates"
               className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
                 scopeFilter === 'TARGET'
                   ? 'bg-secondary text-foreground'
@@ -1515,7 +1644,7 @@ export const ObservationDiscussions: React.FC = () => {
                 <svg className="h-4 w-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 3v3m0 12v3m9-9h-3M6 12H3m15.364 0a6.364 6.364 0 11-12.728 0 6.364 6.364 0 0112.728 0z" />
                 </svg>
-                Near Active Field
+                Around This Star
               </span>
               <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300">
                 {nearbyCount}
@@ -1536,7 +1665,7 @@ export const ObservationDiscussions: React.FC = () => {
                 <svg className="h-4 w-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
                 </svg>
-                Moderator Verified
+                Verified Finds
               </span>
               <span className="rounded-full bg-background/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
                 {verifiedCount}
@@ -1544,10 +1673,43 @@ export const ObservationDiscussions: React.FC = () => {
             </button>
           </nav>
 
+          {/* Topic Channels */}
+          <div className="hidden lg:block border-t border-border/70 pt-4">
+            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Topic Channels
+            </h3>
+            <div className="flex flex-col gap-1">
+              {[
+                { label: 'Moving Objects', tag: '#mover', desc: 'Brown dwarfs & fast-moving stars' },
+                { label: 'Flashing & Dimming', tag: '#variable', desc: 'T Tauri dippers & Mira pulsators' },
+                { label: 'Interstellar Ices', tag: '#ice_source', desc: 'Water, CO2, and CO sightlines' },
+                { label: 'Second Opinion', tag: '#blend_artifact', desc: 'Blends, glitches, and double-checks' },
+              ].map((ch) => {
+                const active = tagFilter === ch.tag;
+                return (
+                  <button
+                    key={ch.tag}
+                    type="button"
+                    title={ch.desc}
+                    onClick={() => setTagFilter((cur) => (cur === ch.tag ? null : ch.tag))}
+                    className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                      active
+                        ? 'bg-amber-500/15 text-amber-300 font-medium'
+                        : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                    }`}
+                  >
+                    <span className="truncate">{ch.label}</span>
+                    <span className="font-mono text-[10px] opacity-75">{ch.tag}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* External Astronomical Archive Cross-Match */}
           <div className="hidden lg:block border-t border-border/70 pt-4">
             <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Archive Cross-Match
+              Verify in Archives
             </h3>
             <div className="flex flex-col gap-1">
               {externalArchives.map((arch) => (
@@ -1568,27 +1730,28 @@ export const ObservationDiscussions: React.FC = () => {
             </div>
           </div>
 
-          {/* Bottom Observer Identity & SSE Status */}
+          {/* Bottom Observer Identity & Live Chat Status */}
           <div className="hidden lg:flex mt-auto border-t border-border/70 pt-3 items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 border border-primary/40 font-mono text-[10px] font-semibold text-primary">
+              <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(identity.handle)}`}>
                 {identity.handle.slice(-2)}
               </div>
               <div className="min-w-0">
                 <div className="truncate font-mono text-[11px] font-medium text-foreground">
                   {identity.handle}
                 </div>
-                <div className="text-[10px] text-muted-foreground">Zero-Auth Session</div>
+                <div className="text-[10px] text-muted-foreground">Ready to chat · No login</div>
               </div>
             </div>
             <span
-              className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10px] ${
+              className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${
                 sseConnected
                   ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
                   : 'bg-secondary text-muted-foreground border border-border'
               }`}
             >
-              {sseConnected ? 'SSE Live' : 'Offline'}
+              <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-neutral-500'}`} />
+              {sseConnected ? 'Live' : 'Syncing'}
             </span>
           </div>
         </aside>
@@ -1598,38 +1761,109 @@ export const ObservationDiscussions: React.FC = () => {
           aria-label="Community Chat Stream"
           className="min-w-0 flex-1 lg:overflow-y-auto px-3 py-4 sm:px-6 sm:py-5"
         >
-          <div className="mx-auto flex w-full max-w-[680px] flex-col gap-4 pb-8">
-            {/* New Post / Observation Note Composer (modeled on design.webp New Post card) */}
+          <div className="mx-auto flex w-full max-w-[700px] flex-col gap-4 pb-8">
+            {/* Welcoming Discovery Lounge Header */}
+            <header className="rounded-xl border border-border/80 bg-card/80 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-base font-semibold text-foreground tracking-tight">
+                    Discovery Lounge
+                  </h2>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                      sseConnected
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-secondary text-muted-foreground border border-border'
+                    }`}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-neutral-500'}`} />
+                    {sseConnected ? 'Live chat' : 'Reconnecting'}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  Share what you spotted in SPHEREx, compare notes on moving or blinking stars, and team up on new finds.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[10px] tabular-nums">
+                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-foreground">
+                  {threads.length} finds
+                </span>
+                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-muted-foreground">
+                  {totalRepliesCount} replies
+                </span>
+                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-sky-300">
+                  {uniqueExplorersCount} explorers
+                </span>
+              </div>
+            </header>
+
+            {/* Share a Discovery Composer */}
             <form
               data-tour="forum-feed-composer"
               onSubmit={handleCreateThread}
-              className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md shadow-sm overflow-hidden"
+              className="rounded-xl border border-border/80 bg-card/90 backdrop-blur-md shadow-sm overflow-hidden"
             >
-              <div className="px-4 pt-3.5 pb-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-4 py-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[9px] font-semibold ${avatarToneForHandle(identity.handle)}`}>
+                    {identity.handle.slice(-2)}
+                  </div>
+                  <span className="truncate text-[11px] text-muted-foreground">
+                    Posting as <strong className="font-mono text-foreground">{identity.handle}</strong>
+                  </span>
+                </div>
+                <span className="shrink-0 rounded-full border border-border bg-background/70 px-2 py-0.5 text-[10px] text-muted-foreground">
+                  No account needed
+                </span>
+              </div>
+
+              <div className="px-4 pt-3 pb-2.5 space-y-2">
                 <input
                   ref={composerTitleRef}
                   id="obs-title"
                   type="text"
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
-                  placeholder="Observation headline (e.g. Dipole shift in D5 at MJD 61360)..."
+                  placeholder="What did you spot in the sky?"
                   className="w-full bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
                 <label htmlFor="obs-body" className="sr-only">
-                  Detailed astrophysical notes, MJD pass numbers, and band metrics
+                  Share what caught your eye in this field
                 </label>
                 <textarea
                   id="obs-body"
                   rows={3}
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
-                  placeholder="New observation note... record MJD passes, bands (D1–D6), proper motion vectors, or ice column metrics."
+                  placeholder="Tell the community what caught your eye — a moving point, a sudden dimming, an unusual color, or a question about this patch of sky."
                   className="w-full resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
 
+                {/* One-click Conversation Starters */}
+                <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                  <span className="text-[10px] text-muted-foreground">Quick starters:</span>
+                  {DISCOVERY_STARTERS.map((starter) => (
+                    <button
+                      key={starter.id}
+                      type="button"
+                      onClick={() => {
+                        setNewTitle(starter.title);
+                        setNewBody(starter.body);
+                        const sc = CLASSIFICATION_SHORTCUTS.find((s) => s.id === starter.shortcutId) ?? null;
+                        setSelectedShortcut(sc);
+                        if (sc) setNewClass(sc.classification);
+                        composerTitleRef.current?.focus();
+                      }}
+                      className="rounded-full border border-border/80 bg-background/70 px-2.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-foreground cursor-pointer"
+                    >
+                      {starter.label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[10px] text-muted-foreground">
                   <span className="rounded-md border border-border bg-background px-2 py-0.5 text-primary tabular-nums">
-                    Pin: {activeTargetName || 'Field'} ({ra.toFixed(4)}°, {dec >= 0 ? '+' : ''}{dec.toFixed(4)}° · {fovArcsec}&quot; · {renderMode})
+                    Attached sky view: {activeTargetName || 'Field'} ({ra.toFixed(3)}°, {dec >= 0 ? '+' : ''}{dec.toFixed(3)}° · {fovArcsec}&quot;)
                   </span>
                   <span className="rounded-md border border-border bg-background px-2 py-0.5 text-foreground/90">
                     {CLASSIFICATION_CATEGORIES.find((c) => c.id === newClass)?.label || newClass} ({newConfidence}%)
@@ -1726,10 +1960,10 @@ export const ObservationDiscussions: React.FC = () => {
                   variant="default"
                   size="sm"
                   disabled={isSubmitting || !newTitle.trim() || !newBody.trim()}
-                  className="rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold px-3"
-                  title="Publish Observation Note"
+                  className="rounded-lg bg-amber-500 hover:bg-amber-400 text-black font-semibold px-3.5"
+                  title="Share discovery with the community"
                 >
-                  {isSubmitting ? 'Posting…' : 'Post'}
+                  {isSubmitting ? 'Sharing…' : 'Share Discovery'}
                   <svg className="ml-1.5 h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M5 12h14m-6-6l6 6-6 6" />
                   </svg>
@@ -1742,9 +1976,9 @@ export const ObservationDiscussions: React.FC = () => {
               )}
             </form>
 
-            {/* Sort / Filter Tabs Strip (modeled on Following | Featured | Rising) */}
+            {/* Sort / Filter / Search Strip */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setFeedSort('latest')}
@@ -1769,7 +2003,7 @@ export const ObservationDiscussions: React.FC = () => {
                   <svg className="h-3.5 w-3.5 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
                   </svg>
-                  Featured
+                  Most Discussed
                 </button>
                 <button
                   type="button"
@@ -1783,12 +2017,32 @@ export const ObservationDiscussions: React.FC = () => {
                   <svg className="h-3.5 w-3.5 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
                   </svg>
-                  Active Target (r ≤ 1.5°)
+                  Near This Star
                 </button>
               </div>
 
-              {(classFilter !== 'ALL' || tagFilter !== null || scopeFilter !== 'ALL') && (
-                <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-1 min-w-[180px] sm:max-w-[240px]">
+                <Input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search finds, stars, tags…"
+                  aria-label="Search community discussions"
+                  className="h-8 text-xs bg-card/85"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="rounded-md border border-border bg-card px-2 py-1 text-[10px] text-muted-foreground hover:text-foreground"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {(classFilter !== 'ALL' || tagFilter !== null || scopeFilter !== 'ALL' || searchQuery.trim() !== '') && (
+                <div className="flex flex-wrap items-center gap-1.5 w-full">
                   {classFilter !== 'ALL' && (
                     <button
                       type="button"
@@ -1813,7 +2067,7 @@ export const ObservationDiscussions: React.FC = () => {
                       onClick={() => setScopeFilter('ALL')}
                       className="rounded-full border border-border bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground hover:text-foreground"
                     >
-                      Reset Scope ×
+                      All Regions ×
                     </button>
                   )}
                 </div>
@@ -1822,19 +2076,39 @@ export const ObservationDiscussions: React.FC = () => {
 
             {/* Threaded Observations List */}
             <div className="space-y-4">
-              {isLoading && (
-                <div className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-6 text-center font-mono text-xs text-muted-foreground">
-                  Loading community discussions from archive database…
+              {isLoading && threads.length === 0 && (
+                <div className="space-y-3" aria-busy="true" aria-label="Loading community discussions">
+                  {[0, 1].map((skeletonIdx) => (
+                    <div
+                      key={skeletonIdx}
+                      className="rounded-xl border border-border/80 bg-card/85 p-4 space-y-3"
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <div className="h-8 w-8 rounded-full bg-secondary" />
+                        <div className="space-y-1.5">
+                          <div className="h-3 w-28 rounded bg-secondary" />
+                          <div className="h-2.5 w-16 rounded bg-secondary/70" />
+                        </div>
+                      </div>
+                      <div className="h-4 w-3/4 rounded bg-secondary" />
+                      <div className="h-28 w-full rounded-lg bg-background/70 border border-border/60" />
+                    </div>
+                  ))}
                 </div>
               )}
-              {!isLoading && loadError && (
+              {!isLoading && loadError && threads.length === 0 && (
                 <div className="rounded-xl border border-destructive/50 bg-card/85 backdrop-blur-md p-4 text-center font-mono text-xs text-destructive" role="alert">
                   Forum archive unavailable ({loadError}). Check database connectivity.
                 </div>
               )}
               {!isLoading && !loadError && filteredThreads.length === 0 && (
-                <div className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-6 text-center text-xs text-muted-foreground">
-                  No community observations match the active filters.
+                <div className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-6 text-center space-y-2">
+                  <p className="text-xs font-medium text-foreground">
+                    No discussions match these filters yet.
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Be the first to start a conversation here or reset your filters to view all community finds.
+                  </p>
                 </div>
               )}
               {filteredThreads.map((t) => {
@@ -1856,8 +2130,8 @@ export const ObservationDiscussions: React.FC = () => {
                     {/* Post Author Header */}
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2.5">
-                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border bg-secondary font-mono text-[10px] font-semibold text-foreground">
-                          {t.authorHandle.slice(0, 2).toUpperCase()}
+                        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(t.authorHandle)}`}>
+                          {t.authorHandle.slice(-2).toUpperCase()}
                         </div>
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1870,8 +2144,11 @@ export const ObservationDiscussions: React.FC = () => {
                               </Badge>
                             )}
                           </div>
-                          <div className="font-mono text-[10px] text-muted-foreground">
-                            {t.timestampIso.slice(0, 16).replace('T', ' ')} UTC
+                          <div
+                            className="text-[11px] text-muted-foreground"
+                            title={`${t.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}
+                          >
+                            {formatRelativeTime(t.timestampIso)}
                           </div>
                         </div>
                       </div>
@@ -1883,21 +2160,21 @@ export const ObservationDiscussions: React.FC = () => {
                         className="font-mono text-[10px] text-muted-foreground hover:text-foreground tabular-nums"
                         title="Center Sky Map on this observation's coordinates"
                       >
-                        Sky Map ({t.ra.toFixed(2)}°, {t.dec.toFixed(2)}°)
+                        View in Sky ({t.ra.toFixed(2)}°, {t.dec.toFixed(2)}°)
                       </Button>
                     </div>
 
                     {/* Title + Body */}
                     <div className="space-y-1.5">
-                      <h4 className="text-sm font-semibold text-foreground leading-snug">
+                      <h4 className="text-[15px] font-semibold text-foreground leading-snug">
                         {t.title}
                       </h4>
-                      <p className="text-xs leading-relaxed text-foreground/90">
+                      <p className="text-[13px] leading-relaxed text-foreground/90">
                         {t.body}
                       </p>
                     </div>
 
-                    {/* Embedded Telemetry State Card (modeled on code preview + Read All ->) */}
+                    {/* Embedded Sky Snapshot Card */}
                     <div className="rounded-lg border border-border bg-background/90 overflow-hidden">
                       <SkyPatchPreview
                         thread={t}
@@ -1906,42 +2183,29 @@ export const ObservationDiscussions: React.FC = () => {
                         installedSections={installedSections}
                         onInspectInComparator={() => handleRestorePinnedState(t, 'comparator')}
                       />
-                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-secondary/30 px-3 py-1.5 font-mono text-[10px]">
-                        <span className="text-foreground/90 font-medium">
-                          {targetMeta.targetLabel}
-                        </span>
-                        <span className="text-primary">
-                          {t.confidencePct > 0 ? `${catLabel} · ${t.confidencePct}%` : catLabel}
-                        </span>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="font-medium text-foreground truncate">
+                            {targetMeta.targetLabel}
+                          </span>
+                          <span className="text-muted-foreground">·</span>
+                          <span className="text-primary">
+                            {t.confidencePct > 0 ? `${catLabel} · ${t.confidencePct}%` : catLabel}
+                          </span>
+                          <span className="text-muted-foreground hidden sm:inline">·</span>
+                          <span className="font-mono text-[10px] text-muted-foreground tabular-nums hidden sm:inline">
+                            {t.ra.toFixed(3)}°, {t.dec >= 0 ? `+${t.dec.toFixed(3)}` : t.dec.toFixed(3)}° · {t.fovArcsec}&quot; ({t.renderMode})
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRestorePinnedState(t, 'comparator')}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+                        >
+                          Open in Time-Domain
+                          <span aria-hidden="true">→</span>
+                        </button>
                       </div>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3 py-2 font-mono text-[11px] tabular-nums">
-                        <div>
-                          <div className="text-[9px] uppercase text-muted-foreground">RA (J2000)</div>
-                          <div className="text-foreground">{t.ra.toFixed(5)}°</div>
-                        </div>
-                        <div>
-                          <div className="text-[9px] uppercase text-muted-foreground">Dec (J2000)</div>
-                          <div className="text-foreground">
-                            {t.dec >= 0 ? `+${t.dec.toFixed(5)}` : t.dec.toFixed(5)}°
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-[9px] uppercase text-muted-foreground">FoV</div>
-                          <div className="text-foreground">{t.fovArcsec}&quot;</div>
-                        </div>
-                        <div>
-                          <div className="text-[9px] uppercase text-muted-foreground">Render Mode</div>
-                          <div className="text-amber-400">{t.renderMode}</div>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleRestorePinnedState(t, 'comparator')}
-                        className="flex w-full items-center justify-center gap-1.5 border-t border-border/70 bg-secondary/20 px-3 py-1.5 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary/50"
-                      >
-                        Inspect in Comparator
-                        <span aria-hidden="true">→</span>
-                      </button>
                     </div>
 
                     {/* Hashtags Row */}
@@ -1976,15 +2240,15 @@ export const ObservationDiscussions: React.FC = () => {
                           type="button"
                           onClick={() => void handleUpvoteThread(t.id)}
                           disabled={Boolean(upvotedIds[t.id])}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[11px] tabular-nums transition-colors ${
+                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] tabular-nums transition-colors ${
                             upvotedIds[t.id] || t.upvotes > 0
                               ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
                               : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground'
                           }`}
-                          title="Upvote observation note"
+                          title="Mark this find as helpful"
                         >
                           <span aria-hidden="true">▲</span>
-                          <span>{t.upvotes}</span>
+                          <span>Helpful · {t.upvotes}</span>
                         </button>
 
                         <button
@@ -1992,24 +2256,13 @@ export const ObservationDiscussions: React.FC = () => {
                           onClick={() =>
                             setExpandedReplies((prev) => ({ ...prev, [t.id]: !repliesOpen }))
                           }
-                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 py-1 font-mono text-[11px] tabular-nums text-muted-foreground transition-colors hover:text-foreground"
-                          title="Toggle verification replies"
+                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 py-1 text-[11px] tabular-nums text-muted-foreground transition-colors hover:text-foreground"
+                          title="Join or view replies"
                         >
                           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8 10h8m-8 4h5m-7 5l-4 1 1-4V5a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H6z" />
                           </svg>
-                          <span>{t.replies.length}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handleRestorePinnedState(t, 'navigator')}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-secondary/40 px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:text-foreground"
-                          title="Open field in Sky Map"
-                        >
-                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M14 5l7 7m0 0l-7 7m7-7H3" />
-                          </svg>
+                          <span>{t.replies.length === 0 ? 'Reply' : `Discuss · ${t.replies.length}`}</span>
                         </button>
                       </div>
 
@@ -2033,13 +2286,16 @@ export const ObservationDiscussions: React.FC = () => {
 
                     {/* Replies & Quick Reply Form */}
                     {repliesOpen && (
-                      <div className="space-y-2 border-t border-border/70 pt-3">
+                      <div className="space-y-2.5 border-t border-border/70 pt-3 pl-3 border-l-2 border-l-border/60">
                         {t.replies.map((r) => (
                           <div
                             key={r.id}
                             className="rounded-lg border border-border/80 bg-background/80 p-2.5 text-xs"
                           >
                             <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full border font-mono text-[8px] font-semibold ${avatarToneForHandle(r.authorHandle)}`}>
+                                {r.authorHandle.slice(-2).toUpperCase()}
+                              </span>
                               <span className="font-mono font-medium text-foreground">
                                 {r.authorHandle}
                               </span>
@@ -2049,11 +2305,11 @@ export const ObservationDiscussions: React.FC = () => {
                                 </Badge>
                               )}
                               <span>·</span>
-                              <span className="font-mono">
-                                {r.timestampIso.slice(0, 16).replace('T', ' ')} UTC
+                              <span title={`${r.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}>
+                                {formatRelativeTime(r.timestampIso)}
                               </span>
                             </div>
-                            <p className="mt-1 text-xs text-foreground/90">{r.body}</p>
+                            <p className="mt-1.5 text-xs leading-relaxed text-foreground/90">{r.body}</p>
                           </div>
                         ))}
 
@@ -2070,8 +2326,8 @@ export const ObservationDiscussions: React.FC = () => {
                             onChange={(e) =>
                               setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
                             }
-                            placeholder="Add verification reply or ephemeris note..."
-                            className="flex-1 h-7 text-xs bg-background"
+                            placeholder="Join the conversation — share what you see or ask a question…"
+                            className="flex-1 h-8 text-xs bg-background"
                           />
                           <Button
                             type="submit"
@@ -2079,7 +2335,7 @@ export const ObservationDiscussions: React.FC = () => {
                             size="xs"
                             disabled={!(replyDrafts[t.id] || '').trim()}
                           >
-                            Reply
+                            Send
                           </Button>
                         </form>
                       </div>
@@ -2096,18 +2352,18 @@ export const ObservationDiscussions: React.FC = () => {
           aria-label="Classifications and Trending Topics"
           className="flex w-full lg:w-[276px] xl:w-[300px] shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-border/80 bg-card/55 backdrop-blur-md lg:overflow-y-auto p-4 gap-5"
         >
-          {/* Active Sky Field Highlight Card (modeled on top-right promo card) */}
+          {/* Active Sky Field Highlight Card */}
           <div className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-semibold text-foreground truncate">
-                {activeTargetName || 'Active Sky Field'}
+              <span className="text-xs font-semibold text-foreground truncate">
+                {activeTargetName || 'Your Active Sky View'}
               </span>
               <Badge variant="amber" className="shrink-0 font-mono text-[9px]">
                 Community
               </Badge>
             </div>
             <p className="font-mono text-[11px] tabular-nums text-muted-foreground leading-relaxed">
-              J2000 RA {ra.toFixed(4)}° · Dec {dec >= 0 ? `+${dec.toFixed(4)}` : dec.toFixed(4)}° · FoV {fovArcsec}&quot; ({renderMode})
+              RA {ra.toFixed(4)}° · Dec {dec >= 0 ? `+${dec.toFixed(4)}` : dec.toFixed(4)}° · {fovArcsec}&quot; ({renderMode})
             </p>
             <div className="grid grid-cols-2 gap-2 pt-0.5">
               <Button
@@ -2123,19 +2379,19 @@ export const ObservationDiscussions: React.FC = () => {
                 type="button"
                 variant="secondary"
                 size="xs"
-                title="Start a new observation report pre-pinned to these sky coordinates"
+                title="Start a new chat pre-pinned to these sky coordinates"
                 onClick={() => composerTitleRef.current?.focus()}
                 className="rounded-lg"
               >
-                Pin Note
+                Start a Chat
               </Button>
             </div>
           </div>
 
-          {/* Classifications List (replaces the dropdown directly right of the chat stream) */}
+          {/* Classifications List */}
           <div role="region" aria-label="Classifications">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-foreground">Classifications</h3>
+              <h3 className="text-xs font-semibold text-foreground">Browse by Discovery Type</h3>
               {classFilter !== 'ALL' && (
                 <button
                   type="button"
@@ -2194,7 +2450,7 @@ export const ObservationDiscussions: React.FC = () => {
           {/* Trending Topics (dynamic tags from live archive discussions) */}
           {trendingTopics.length > 0 && (
             <div role="region" aria-label="Trending Topics">
-              <h3 className="mb-2 text-xs font-semibold text-foreground">Trending Topics</h3>
+              <h3 className="mb-2 text-xs font-semibold text-foreground">Popular Tags</h3>
               <div className="flex flex-wrap gap-1.5">
                 {trendingTopics.map(([tag]) => (
                   <button
@@ -2218,7 +2474,7 @@ export const ObservationDiscussions: React.FC = () => {
           {/* Top Discussions */}
           {topDiscussions.length > 0 && (
             <div role="region" aria-label="Top Discussions">
-              <h3 className="mb-2 text-xs font-semibold text-foreground">Top Discussions</h3>
+              <h3 className="mb-2 text-xs font-semibold text-foreground">Active Conversations</h3>
               <div className="flex flex-col divide-y divide-border/60">
                 {topDiscussions.map((item) => (
                   <button
