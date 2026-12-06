@@ -265,7 +265,7 @@ export const SpectrophotometricLab: React.FC = () => {
     setProbeY: setUrlProbeY,
   } = useSpectraUrlState();
 
-  const { installedSections, startSectionInstall } = useInstalledSectionState();
+  const { installedSections, hasLoadedSections, startSectionInstall } = useInstalledSectionState();
   const [spectrumSourceBadge, setSpectrumSourceBadge] = useState('[Loading Archive Spectrum…]');
   const [spectrumStatus, setSpectrumStatus] = useState('');
   const [spectralFidelity, setSpectralFidelity] = useState<SpectralFidelity>('broadband_6_interpolated');
@@ -300,6 +300,7 @@ export const SpectrophotometricLab: React.FC = () => {
     () => installedSections.filter((s) => s.status === 'ready'),
     [installedSections]
   );
+  const isInitialSectionsLoading = !hasLoadedSections && readyInstalledSections.length === 0;
   const readySectionsKey = useMemo(
     () => readyInstalledSections.map((s) => `${s.section_id}:${s.updated_at || ''}`).join('|'),
     [readyInstalledSections]
@@ -351,12 +352,6 @@ export const SpectrophotometricLab: React.FC = () => {
   );
 
   const handleCloseCutoutBrowser = useCallback(() => setIsCutoutBrowserOpen(false), []);
-
-  useEffect(() => {
-    if (installedSections.length === 0) {
-      void fetchInstalledSections();
-    }
-  }, [installedSections.length]);
 
   // Fetch main 102-channel / section spectrum
   useEffect(() => {
@@ -2026,6 +2021,7 @@ export const SpectrophotometricLab: React.FC = () => {
         currentComparatorSectionId={currentSelectedSection?.section_id || null}
         colorPalette={colorPalette}
         subtitle="Preview calibrated SPHEREx cutout stamps and select one for 102-channel spectral extraction."
+        isLoading={isInitialSectionsLoading}
         onSelect={handleSelectInstalledSection}
       />
     </div>
