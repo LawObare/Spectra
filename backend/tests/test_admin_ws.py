@@ -286,3 +286,32 @@ def test_studio_runs_does_not_load_weights(client, monkeypatch):
     assert len(body["runs"]) == 1
     assert body["active_run"]["run_id"] == "run_abc123"
     assert body["active_run"]["is_promoted"] is True
+
+
+@pytest.mark.asyncio
+async def test_seed_demo_examples_uses_single_batched_sql_query(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from backend.ml import studio
+
+    executed_queries: list[tuple[str, tuple]] = []
+
+    class _FakeConn:
+        async def execute(self, query: str, *args):
+            executed_queries.append((query, args))
+            return "INSERT 0 60"
+
+    class _FakePool:
+        @asynccontextmanager
+        async def acquire(self):
+            yield _FakeConn()
+
+    monkeypatch.setattr(studio, "_STUDIO_TABLES_ENSURED", True)
+    count = await studio.seed_demo_examples(_FakePool(), per_class=10)
+
+    assert count == 60
+    assert len(executed_queries) == 1
+    sql, params = executed_queries[0]
+    assert "UNNEST" in sql
+    assert len(params) == 12
+    assert len(params[0]) == 60
