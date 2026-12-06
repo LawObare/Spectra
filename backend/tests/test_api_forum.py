@@ -216,3 +216,61 @@ def test_upvote_thread_increments_counter() -> None:
     response = client.post("/api/forum/threads/1/upvote", headers=headers)
     assert response.status_code == 200
     assert response.json()["thread"]["upvotes"] == 1
+
+
+def test_list_threads_batches_replies_without_per_thread_fetchrow() -> None:
+    observer_id = UUID("52345678-1234-4234-8234-123456789abc")
+    observer_key = "f6" * 32
+    client = make_client(observer_id, observer_key)
+    headers = {
+        "X-Observer-ID": str(observer_id),
+        "X-Observer-Key": observer_key,
+    }
+    created = client.post(
+        "/api/forum/threads",
+        headers=headers,
+        json={
+            "title": "Batched thread listing check",
+            "body": "Verify replies load in a single batch query.",
+            "ra": 133.73712,
+            "dec": -7.24038,
+        },
+    )
+    assert created.status_code == 201
+
+    conn = client.app.state.forum_test_connection
+    fetchrow_calls = 0
+    orig_fetchrow = conn.fetchrow
+
+    async def _counting_fetchrow(query: str, *args):
+        nonlocal fetchrow_calls
+        fetchrow_calls += 1
+        return await orig_fetchrow(query, *args)
+
+    async def _fake_fetch(query: str, *args):
+        if "FROM discussion_replies" in query:
+            return [
+                {
+                    "reply_id": 99,
+                    "thread_id": 1,
+                    "author_handle": "Obs-9999",
+                    "moderator_verified": True,
+                    "body": "Confirmed in D5 coadd!",
+                    "created_at": datetime.now(UTC),
+                }
+            ]
+        if "FROM discussion_threads" in query:
+            return [conn.thread]
+        raise AssertionError(f"Unexpected fetch query: {query}")
+
+    conn.fetchrow = _counting_fetchrow
+    conn.fetch = _fake_fetch
+
+    listed = client.get("/api/forum/threads")
+    assert listed.status_code == 200
+    threads = listed.json()["threads"]
+    assert len(threads) == 1
+    assert len(threads[0]["replies"]) == 1
+    assert threads[0]["replies"][0]["body"] == "Confirmed in D5 coadd!"
+    assert threads[0]["replies"][0]["isModerator"] is True
+    assert fetchrow_calls == 0
