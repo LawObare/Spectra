@@ -804,7 +804,6 @@ export const TrainingDynamics: React.FC = () => {
       setDismissedEmptyModal(true);
       setActionNotice(`Seeded ${res.seeded_count} demo spectra into Postgres. Click "Train Model" to train!`);
       bumpStudioDatasetRevision();
-      await loadDataset();
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Could not seed demo data');
     } finally {
