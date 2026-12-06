@@ -643,7 +643,7 @@ async def remove_class_examples(class_id: int, request: Request):
 @router.post("/demo/seed", dependencies=[Depends(require_studio_write)])
 async def seed_demo_data(request: Request, per_class: int = Query(default=10, ge=3, le=25)):
     """Seed physics-realistic SPHEREx demo examples (explicitly tagged demo_synthetic) into Postgres."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
     count = await studio.seed_demo_examples(pool, per_class=per_class)
     return {"status": "seeded", "seeded_count": count, "source": "demo_synthetic"}
@@ -652,10 +652,10 @@ async def seed_demo_data(request: Request, per_class: int = Query(default=10, ge
 @router.post("/demo/clear", dependencies=[Depends(require_studio_write)])
 async def clear_demo_data(request: Request):
     """Remove only demo_synthetic rows from Postgres, preserving real labels and benchmarks."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
     deleted = await studio.clear_demo_examples(pool)
-    remaining = await studio.list_labeled_examples(pool)
+    remaining = await studio.list_labeled_examples(pool, include_spectrum=False)
     if len(remaining) == 0:
         await studio.reset_promoted_studio_models(pool)
     return {"status": "cleared", "deleted_count": deleted, "remaining_count": len(remaining)}
