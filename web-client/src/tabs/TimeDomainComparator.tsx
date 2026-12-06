@@ -288,7 +288,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
   const [dataProgress, setDataProgress] = useState(0);
   const [loadedCutoutCount, setLoadedCutoutCount] = useState(0);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const { installedSections } = useInstalledSectionState();
+  const { installedSections, hasLoadedSections } = useInstalledSectionState();
   const installedSectionsRef = useRef(installedSections);
   installedSectionsRef.current = installedSections;
   const { downloadingMeta } = useDownloadingSummary();
@@ -378,6 +378,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
     () => installedSections.filter((s) => s.status === 'ready'),
     [installedSections]
   );
+  const isInitialSectionsLoading = !hasLoadedSections && readyInstalledSections.length === 0;
 
   const matchingDownloadingSection = useMemo(
     () =>
@@ -1271,7 +1272,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
                 onClick={() => setIsCutoutBrowserOpen(true)}
                 className="rounded-lg border border-emerald-500/70 bg-emerald-950/70 px-4 py-2 text-sm font-semibold text-emerald-200 hover:bg-emerald-900/70 transition-colors"
               >
-                Browse Available Cutouts ({readyInstalledSections.length})
+                Browse Available Cutouts ({isInitialSectionsLoading ? '…' : readyInstalledSections.length})
               </button>
               {!isShowingProgress && (
                 <>
@@ -1314,6 +1315,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
           sections={readyInstalledSections}
           activeSectionId={activeInstalledSection?.section_id || null}
           colorPalette={colorPalette}
+          isLoading={isInitialSectionsLoading}
           onSelect={handleSelectInstalledSection}
         />
       </main>
@@ -1395,7 +1397,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
               >
                 <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
               </svg>
-              <span>Browse Available Cutouts ({readyInstalledSections.length})</span>
+              <span>Browse Available Cutouts ({isInitialSectionsLoading ? '…' : readyInstalledSections.length})</span>
             </button>
             <span className="inline-flex h-7 items-center rounded-lg border border-white/10 bg-white/[0.03] px-2.5 font-mono text-[11px] text-neutral-300">
               {store.sourceBadge}
@@ -2567,6 +2569,7 @@ export const TimeDomainComparator: React.FC<TimeDomainComparatorProps> = ({ onOp
         sections={readyInstalledSections}
         activeSectionId={activeInstalledSection?.section_id || null}
         colorPalette={colorPalette}
+        isLoading={isInitialSectionsLoading}
         onSelect={handleSelectInstalledSection}
       />
     </div>
