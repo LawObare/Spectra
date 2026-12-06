@@ -461,10 +461,71 @@ async def delete_class_examples(pool: Any, class_id: int) -> int:
 
 
 async def seed_demo_examples(pool: Any, per_class: int = 10) -> int:
-    """Seed 60 physics-realistic demo examples into Postgres (idempotent)."""
+    """Seed 60 physics-realistic demo examples into Postgres in a single batched upsert."""
     demos = build_demo_labeled_examples(per_class=per_class)
+    if not demos:
+        return 0
     for ex in demos:
-        await upsert_labeled_example(pool, ex)
+        _MEMORY_EXAMPLES[ex["example_id"]] = ex
+    if pool is not None:
+        await ensure_studio_tables(pool)
+        async with pool.acquire() as conn:
+            await conn.execute(
+                """
+                INSERT INTO ml_labeled_examples (
+                    example_id, section_id, target_name, ra, dec, px, py,
+                    class_id, class_label, spectrum_json, source, note, updated_at
+                )
+                SELECT
+                    u.example_id, u.section_id, u.target_name, u.ra, u.dec, u.px, u.py,
+                    u.class_id, u.class_label, u.spectrum_json::jsonb, u.source, u.note, NOW()
+                FROM UNNEST(
+                    $1::text[],
+                    $2::text[],
+                    $3::text[],
+                    $4::double precision[],
+                    $5::double precision[],
+                    $6::int[],
+                    $7::int[],
+                    $8::int[],
+                    $9::text[],
+                    $10::text[],
+                    $11::text[],
+                    $12::text[]
+                ) AS u(
+                    example_id, section_id, target_name, ra, dec, px, py,
+                    class_id, class_label, spectrum_json, source, note
+                )
+                ON CONFLICT (example_id) DO UPDATE SET
+                    section_id = EXCLUDED.section_id,
+                    target_name = EXCLUDED.target_name,
+                    ra = EXCLUDED.ra,
+                    dec = EXCLUDED.dec,
+                    px = EXCLUDED.px,
+                    py = EXCLUDED.py,
+                    class_id = EXCLUDED.class_id,
+                    class_label = EXCLUDED.class_label,
+                    spectrum_json = COALESCE(EXCLUDED.spectrum_json, ml_labeled_examples.spectrum_json),
+                    source = EXCLUDED.source,
+                    note = EXCLUDED.note,
+                    updated_at = NOW()
+                """,
+                [str(ex["example_id"]) for ex in demos],
+                [ex.get("section_id") for ex in demos],
+                [str(ex["target_name"]) for ex in demos],
+                [float(ex["ra"]) if ex.get("ra") is not None else None for ex in demos],
+                [float(ex["dec"]) if ex.get("dec") is not None else None for ex in demos],
+                [int(ex["px"]) if ex.get("px") is not None else None for ex in demos],
+                [int(ex["py"]) if ex.get("py") is not None else None for ex in demos],
+                [int(ex["class_id"]) for ex in demos],
+                [str(ex["class_label"]) for ex in demos],
+                [
+                    json.dumps(ex["spectrum_json"]) if ex.get("spectrum_json") is not None else None
+                    for ex in demos
+                ],
+                [str(ex.get("source") or "demo_synthetic") for ex in demos],
+                [ex.get("note") for ex in demos],
+            )
     return len(demos)
 
 
