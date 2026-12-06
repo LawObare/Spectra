@@ -10,15 +10,28 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import torch
-import torch.nn.functional as F
 import zstandard as zstd
-from torch import nn
 
-from .models import AstroFeatureSVM, LoraLinear, SpectralResNet102
+if TYPE_CHECKING:
+    import torch
+    from torch import nn
+
+
+def _import_torch():
+    import torch
+    import torch.nn.functional as F
+    from torch import nn
+
+    return torch, F, nn
+
+
+def _import_models():
+    from .models import AstroFeatureSVM, LoraLinear, SpectralResNet102
+
+    return AstroFeatureSVM, LoraLinear, SpectralResNet102
 
 logger = logging.getLogger(__name__)
 
@@ -105,6 +118,7 @@ def build_studio_model(
     freeze_backbone: bool = False,
 ) -> nn.Module:
     """Instantiate a real N-class PyTorch spectrum classifier."""
+    AstroFeatureSVM, LoraLinear, SpectralResNet102 = _import_models()
     n_cls = max(NUM_STUDIO_CLASSES, int(num_classes))
     if model_name == "AstroFeatureSVM":
         model: nn.Module = AstroFeatureSVM(in_dim=3, n_centers=32, num_classes=n_cls)
@@ -127,6 +141,7 @@ def build_studio_model(
 
 def serialize_weights_zst(model: nn.Module) -> bytes:
     """Serialize a PyTorch state_dict into compact zstd-compressed bytes (~15–35 KB)."""
+    torch, _, _ = _import_torch()
     buf = io.BytesIO()
     torch.save(model.state_dict(), buf)
     cctx = zstd.ZstdCompressor(level=3)
@@ -135,6 +150,7 @@ def serialize_weights_zst(model: nn.Module) -> bytes:
 
 def deserialize_weights_zst(blob: bytes) -> dict[str, torch.Tensor]:
     """Decompress zstd-packed PyTorch state_dict bytes."""
+    torch, _, _ = _import_torch()
     dctx = zstd.ZstdDecompressor()
     raw = dctx.decompress(blob)
     return torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
@@ -297,46 +313,64 @@ async def ensure_studio_tables(pool: Any) -> None:
         logger.debug("Could not auto-ensure studio tables: %s", exc)
 
 
-async def list_labeled_examples(pool: Any) -> list[dict[str, Any]]:
+async def list_labeled_examples(
+    pool: Any, *, include_spectrum: bool = True
+) -> list[dict[str, Any]]:
     """Fetch all labeled examples from Postgres (or in-memory fallback when DB offline)."""
     if pool is None:
-        return list(_MEMORY_EXAMPLES.values())
+        if include_spectrum:
+            return list(_MEMORY_EXAMPLES.values())
+        return [
+            {k: v for k, v in ex.items() if k != "spectrum_json"}
+            for ex in _MEMORY_EXAMPLES.values()
+        ]
     await ensure_studio_tables(pool)
     try:
+        cols = (
+            "example_id, section_id, target_name, ra, dec, px, py, "
+            "class_id, class_label, spectrum_json, source, note, updated_at"
+            if include_spectrum
+            else "example_id, section_id, target_name, ra, dec, px, py, "
+            "class_id, class_label, source, note, updated_at"
+        )
         async with pool.acquire() as conn:
             rows = await conn.fetch(
-                """
-                SELECT example_id, section_id, target_name, ra, dec, px, py,
-                       class_id, class_label, spectrum_json, source, note, updated_at
+                f"""
+                SELECT {cols}
                 FROM ml_labeled_examples
                 ORDER BY updated_at DESC
                 """
             )
         out: list[dict[str, Any]] = []
         for r in rows:
-            spec = r["spectrum_json"]
-            if isinstance(spec, str):
-                spec = json.loads(spec)
-            out.append(
-                {
-                    "example_id": str(r["example_id"]),
-                    "section_id": r["section_id"],
-                    "target_name": str(r["target_name"]),
-                    "ra": float(r["ra"]) if r["ra"] is not None else None,
-                    "dec": float(r["dec"]) if r["dec"] is not None else None,
-                    "px": int(r["px"]) if r["px"] is not None else None,
-                    "py": int(r["py"]) if r["py"] is not None else None,
-                    "class_id": int(r["class_id"]),
-                    "class_label": str(r["class_label"]),
-                    "spectrum_json": spec,
-                    "source": str(r["source"] or "user"),
-                    "note": r["note"],
-                    "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
-                }
-            )
+            item: dict[str, Any] = {
+                "example_id": str(r["example_id"]),
+                "section_id": r["section_id"],
+                "target_name": str(r["target_name"]),
+                "ra": float(r["ra"]) if r["ra"] is not None else None,
+                "dec": float(r["dec"]) if r["dec"] is not None else None,
+                "px": int(r["px"]) if r["px"] is not None else None,
+                "py": int(r["py"]) if r["py"] is not None else None,
+                "class_id": int(r["class_id"]),
+                "class_label": str(r["class_label"]),
+                "source": str(r["source"] or "user"),
+                "note": r["note"],
+                "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
+            }
+            if include_spectrum:
+                spec = r["spectrum_json"]
+                if isinstance(spec, str):
+                    spec = json.loads(spec)
+                item["spectrum_json"] = spec
+            out.append(item)
         return out
     except Exception:  # noqa: BLE001
-        return list(_MEMORY_EXAMPLES.values())
+        if include_spectrum:
+            return list(_MEMORY_EXAMPLES.values())
+        return [
+            {k: v for k, v in ex.items() if k != "spectrum_json"}
+            for ex in _MEMORY_EXAMPLES.values()
+        ]
 
 
 async def upsert_labeled_example(pool: Any, example: dict[str, Any]) -> dict[str, Any]:
@@ -483,6 +517,7 @@ def train_studio_model(
     on_epoch: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Train a real N-class PyTorch classifier on real/seeded SPHEREx spectra."""
+    torch, _, nn = _import_torch()
     clear_studio_abort()
     try:
         torch.set_num_threads(2)
@@ -983,6 +1018,7 @@ def predict_spectrum_with_gradcam(
             "explanation": "Train a model in the middle card first to preview live predictions here.",
         }
 
+    torch, F, _ = _import_torch()
     arr_2x102 = extract_102_tensor(spectrum_json)
     is_trained = True
     active_model = model
@@ -1073,3 +1109,92 @@ def predict_spectrum_with_gradcam(
             else "No trained model yet — showing untrained random baseline. Train a model first."
         ),
     }
+
+
+def predict_spectra_batch(
+    model: nn.Module | None,
+    spectra: list[dict[str, Any] | list[float] | None],
+    *,
+    model_name: str = "SpectralResNet102",
+) -> list[dict[str, Any]]:
+    """Run a single batched torch.no_grad() forward pass for review-queue scoring."""
+    if not spectra:
+        return []
+    if model is None:
+        return [
+            {
+                "is_trained": False,
+                "model_architecture": model_name,
+                "top_class_id": None,
+                "top_class_name": "Not Trained Yet",
+                "confidence": 0.0,
+                "probabilities": [],
+                "wavelengths_um": [],
+                "gradcam_102": [],
+                "peak_wavelength_um": None,
+                "explanation": "Train a model in Train & Test Studio first to score sky cutouts.",
+            }
+            for _ in spectra
+        ]
+
+    torch, F, _ = _import_torch()
+    model.eval()
+    arrs = [extract_102_tensor(s) for s in spectra]
+    with torch.no_grad():
+        if model_name == "AstroFeatureSVM":
+            feats = torch.from_numpy(np.stack([extract_3d_features(a) for a in arrs], axis=0))
+            logits = model(feats)
+        else:
+            batch_x = torch.from_numpy(np.stack(arrs, axis=0))
+            logits = model(batch_x)
+        probs_batch = F.softmax(logits, dim=1).tolist()
+
+    extra_palette = ["#22d3ee", "#c084fc", "#f472b6", "#facc15", "#4ade80", "#fb923c"]
+    results: list[dict[str, Any]] = []
+    for arr, probs in zip(arrs, probs_batch, strict=True):
+        ranked = sorted(
+            [
+                {
+                    "class_id": cid,
+                    "name": STUDIO_CLASSES[cid]["name"]
+                    if cid < NUM_STUDIO_CLASSES
+                    else f"Custom Class {cid + 1}",
+                    "science_name": STUDIO_CLASSES[cid]["science_name"]
+                    if cid < NUM_STUDIO_CLASSES
+                    else "Custom User Class",
+                    "color": STUDIO_CLASSES[cid]["color"]
+                    if cid < NUM_STUDIO_CLASSES
+                    else extra_palette[cid % len(extra_palette)],
+                    "probability": round(float(probs[cid]), 4),
+                }
+                for cid in range(len(probs))
+            ],
+            key=lambda item: item["probability"],
+            reverse=True,
+        )
+        top = ranked[0]
+        peak_idx = int(np.argmax(arr[0]))
+        peak_um = SPHEREX_WAVELENGTHS_UM[peak_idx]
+        if peak_um < 1.65:
+            region_note = "short near-IR starlight (0.75–1.6 µm)"
+        elif peak_um < 2.6:
+            region_note = "mid near-IR continuum (1.6–2.6 µm)"
+        elif peak_um < 3.6:
+            region_note = "water-ice & methane absorption zone (2.6–3.6 µm)"
+        else:
+            region_note = "cold thermal & CO₂/CO ice zone (3.6–5.0 µm)"
+        results.append(
+            {
+                "is_trained": True,
+                "model_architecture": model_name,
+                "top_class_id": top["class_id"],
+                "top_class_name": top["name"],
+                "confidence": top["probability"],
+                "probabilities": ranked,
+                "wavelengths_um": [],
+                "gradcam_102": [],
+                "peak_wavelength_um": peak_um,
+                "explanation": f"Focused strongest around {peak_um:.2f} µm ({region_note}).",
+            }
+        )
+    return results
