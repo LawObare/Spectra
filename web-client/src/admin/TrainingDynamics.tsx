@@ -114,6 +114,7 @@ interface WirePath {
 const CUSTOM_PALETTE = ['#22d3ee', '#c084fc', '#f472b6', '#facc15', '#4ade80', '#fb923c'];
 const MIN_ZOOM = 0.35;
 const MAX_ZOOM = 1.5;
+const DEFAULT_ZOOM = 0.82;
 
 export const TrainingDynamics: React.FC = () => {
   const globalState = useStudioGlobalState();
@@ -177,12 +178,11 @@ export const TrainingDynamics: React.FC = () => {
   const portRefs = useRef<Map<string, HTMLSpanElement>>(new Map());
   const [offsets, setOffsets] = useState<Record<string, { x: number; y: number }>>({});
   const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [zoom, setZoom] = useState(0.85);
-  const zoomRef = useRef(0.85);
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const zoomRef = useRef(DEFAULT_ZOOM);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 24, y: 16 });
   const panRef = useRef<{ x: number; y: number }>({ x: 24, y: 16 });
   const [isPanning, setIsPanning] = useState(false);
-  const hasAutoFitRef = useRef(false);
   const dragOriginRef = useRef<{
     id: string;
     startClientX: number;
@@ -397,16 +397,6 @@ export const TrainingDynamics: React.FC = () => {
     testSectionId,
     zoom,
   ]);
-
-  useEffect(() => {
-    if (hasAutoFitRef.current || !dataset) return;
-    hasAutoFitRef.current = true;
-    const rafId = window.requestAnimationFrame(() => {
-      fitWorkspace();
-      recomputeWires();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [dataset, fitWorkspace, recomputeWires]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -724,6 +714,7 @@ export const TrainingDynamics: React.FC = () => {
       setActionError('Maximum of 25 classes reached.');
       return;
     }
+    setActionError(null);
     setCustomClasses((prev) => [
       ...prev,
       {
@@ -736,6 +727,22 @@ export const TrainingDynamics: React.FC = () => {
         isCustom: true,
       },
     ]);
+    setActionNotice(`Added "Class ${nextId + 1}" to the workspace.`);
+    window.requestAnimationFrame(() => {
+      const vp = viewportRef.current;
+      const card = cardRefs.current.get(`class-${nextId}`);
+      if (!vp || !card) return;
+      const vpRect = vp.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
+      if (cardRect.bottom > vpRect.bottom - 56) {
+        const dy = cardRect.bottom - (vpRect.bottom - 64);
+        setPan((prev) => {
+          const next = { x: prev.x, y: prev.y - dy };
+          panRef.current = next;
+          return next;
+        });
+      }
+    });
   };
 
   const handleRemoveClass = async (cls: StudioClassItem) => {
@@ -1027,10 +1034,13 @@ export const TrainingDynamics: React.FC = () => {
           <button
             type="button"
             onClick={handleAddClassCard}
-            className="rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[11px] font-semibold text-sky-200 cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-lg bg-sky-500 hover:bg-sky-400 px-2.5 py-1 text-[11px] font-semibold text-white shadow-sm shadow-sky-500/25 cursor-pointer"
             title="Add a new draggable sky class card to the workspace"
           >
-            + Add Class
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>Add Class</span>
           </button>
           {hiddenClassIds.length > 0 && (
             <button
@@ -1084,7 +1094,10 @@ export const TrainingDynamics: React.FC = () => {
               type="button"
               onClick={() => {
                 setOffsets({});
-                window.requestAnimationFrame(() => fitWorkspace());
+                zoomRef.current = DEFAULT_ZOOM;
+                panRef.current = { x: 24, y: 16 };
+                setZoom(DEFAULT_ZOOM);
+                setPan({ x: 24, y: 16 });
               }}
               className="rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-neutral-200 cursor-pointer"
             >
@@ -1136,7 +1149,7 @@ export const TrainingDynamics: React.FC = () => {
       >
         <div
           ref={stageRef}
-          className="relative w-[1340px] p-8 select-text"
+          className="relative w-[1520px] p-10 select-text"
           style={{
             transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
             transformOrigin: '0 0',
@@ -1161,9 +1174,9 @@ export const TrainingDynamics: React.FC = () => {
             ))}
           </svg>
 
-          <div className="relative z-10 grid grid-cols-12 gap-14 items-start">
+          <div className="relative z-10 grid grid-cols-12 gap-24 items-start">
             {/* LEFT COLUMN: SEPARATE DRAGGABLE SKY CLASS CARDS + ADD A CLASS */}
-            <div className="col-span-4 space-y-3.5">
+            <div className="col-span-4 space-y-5">
               {mergedClasses.map((cls, clsIdx) => {
                 const cardId = `class-${cls.id}`;
                 const clsExamples = (dataset?.examples || []).filter((e) => e.class_id === cls.id);
@@ -1280,7 +1293,7 @@ export const TrainingDynamics: React.FC = () => {
             </div>
 
             {/* MIDDLE COLUMN: DRAGGABLE TRAINING CARD */}
-            <div className="col-span-4 mt-20">
+            <div className="col-span-4 mt-24">
               <div
                 data-studio-card="true"
                 data-tour="studio-train-card"
@@ -1548,7 +1561,7 @@ export const TrainingDynamics: React.FC = () => {
             </div>
 
             {/* RIGHT COLUMN: DRAGGABLE PREVIEW / TEST LIVE CARD */}
-            <div className="col-span-4 mt-10">
+            <div className="col-span-4 mt-14">
               <div
                 data-studio-card="true"
                 data-tour="studio-preview-card"
@@ -1770,6 +1783,31 @@ export const TrainingDynamics: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Floating Bottom-Left Workspace Tool Dock */}
+        <div className="pointer-events-auto absolute bottom-3 left-3 z-30 flex items-center gap-2 rounded-xl border border-white/15 bg-[#0d1016]/95 px-2.5 py-1.5 shadow-xl backdrop-blur">
+          <button
+            type="button"
+            onClick={handleAddClassCard}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 px-3 py-1.5 text-xs font-semibold text-white shadow-md shadow-sky-500/20 cursor-pointer"
+            title="Add a new draggable sky class card to the workspace"
+          >
+            <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+            <span>Add Class</span>
+          </button>
+          {hiddenClassIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRestoreDefaultClasses}
+              className="rounded-lg border border-white/15 bg-white/[0.05] hover:bg-white/[0.12] px-2.5 py-1.5 text-[11px] font-medium text-neutral-200 hover:text-sky-200 cursor-pointer"
+              title="Restore hidden default sky classes"
+            >
+              Restore Classes ({hiddenClassIds.length})
+            </button>
+          )}
         </div>
 
         {/* Floating Bottom-Right Workspace Zoom HUD */}
