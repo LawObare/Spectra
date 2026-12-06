@@ -187,3 +187,102 @@ def test_main_mounts_admin_router():
     assert "/api/admin/graph" in openapi_paths
     assert "/api/admin/identify" in openapi_paths
     assert "/api/admin/sft-dataset" in openapi_paths
+
+
+def test_review_queue_untrained_fast_path(client, monkeypatch):
+    from backend.api import sections as sec_api
+    from backend.ml import studio
+
+    async def _no_model(*_args, **_kwargs):
+        return None, None
+
+    async def _fake_sections(*_args, **_kwargs):
+        return {
+            "sections": [
+                {
+                    "section_id": "sec_test_1",
+                    "label": "Test Cutout",
+                    "ra": 133.73,
+                    "dec": -7.24,
+                    "fov_arcsec": 300,
+                    "status": "ready",
+                }
+            ],
+            "total": 1,
+            "has_more": False,
+            "status": "ready",
+        }
+
+    async def _should_not_extract_spectrum(*_args, **_kwargs):
+        raise AssertionError("get_installed_section_spectrum must not be called when model is None")
+
+    monkeypatch.setattr(studio, "load_promoted_studio_model", _no_model)
+    monkeypatch.setattr(sec_api, "list_installed_sections", _fake_sections)
+    monkeypatch.setattr(sec_api, "get_installed_section_spectrum", _should_not_extract_spectrum)
+
+    r = client.get("/api/admin/review-queue")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["items"]) == 1
+    item = body["items"][0]
+    assert item["section_id"] == "sec_test_1"
+    assert item["predicted_class_id"] is None
+    assert item["predicted_class_name"] == "Not Trained Yet"
+    assert item["disagreement"] is False
+    assert item["wavelengths_um"] == []
+    assert item["flux_jy"] == []
+    assert item["gradcam_102"] == []
+
+
+def test_predict_spectra_batch_resnet_and_svm():
+    from backend.ml import studio
+
+    spectra = [
+        {"wavelengths_um": studio.SPHEREX_WAVELENGTHS_UM, "flux_jy": [0.1 + 0.01 * i for i in range(102)]},
+        {"wavelengths_um": studio.SPHEREX_WAVELENGTHS_UM, "flux_jy": [1.0 - 0.005 * i for i in range(102)]},
+    ]
+
+    for arch in ("SpectralResNet102", "AstroFeatureSVM"):
+        model = studio.build_studio_model(arch, num_classes=studio.NUM_STUDIO_CLASSES)
+        preds = studio.predict_spectra_batch(model, spectra, model_name=arch)
+        assert len(preds) == 2
+        for pred in preds:
+            assert pred["is_trained"] is True
+            assert pred["model_architecture"] == arch
+            assert 0 <= pred["top_class_id"] < studio.NUM_STUDIO_CLASSES
+            assert 0.0 <= pred["confidence"] <= 1.0
+            total_prob = sum(p["probability"] for p in pred["probabilities"])
+            assert abs(total_prob - 1.0) < 0.02
+            assert pred["explanation"]
+
+
+def test_studio_runs_does_not_load_weights(client, monkeypatch):
+    from backend.ml import studio
+
+    sample_runs = [
+        {
+            "run_id": "run_abc123",
+            "model_architecture": "SpectralResNet102",
+            "epochs_completed": 10,
+            "final_val_acc": 0.92,
+            "is_promoted": True,
+            "weights_size_bytes": 18000,
+            "created_at": "2026-12-06T10:00:00+00:00",
+        }
+    ]
+
+    async def _fake_list_runs(*_args, **_kwargs):
+        return sample_runs
+
+    async def _should_not_load_weights(*_args, **_kwargs):
+        raise AssertionError("load_promoted_studio_model must not be called by GET /api/admin/runs")
+
+    monkeypatch.setattr(studio, "list_studio_runs", _fake_list_runs)
+    monkeypatch.setattr(studio, "load_promoted_studio_model", _should_not_load_weights)
+
+    r = client.get("/api/admin/runs")
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["runs"]) == 1
+    assert body["active_run"]["run_id"] == "run_abc123"
+    assert body["active_run"]["is_promoted"] is True
