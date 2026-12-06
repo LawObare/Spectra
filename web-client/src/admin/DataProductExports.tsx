@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { studioFetchJson, useStudioGlobalState } from './hooks/useStudioApi';
 
 interface StudioRun {
@@ -9,13 +9,6 @@ interface StudioRun {
   is_promoted: boolean;
   weights_size_bytes: number;
   created_at: string | null;
-}
-
-interface DatasetSummary {
-  total_examples: number;
-  demo_count: number;
-  has_demo_data: boolean;
-  classes: Array<{ id: number; name: string; color: string; count: number }>;
 }
 
 const CATALOG_PRODUCTS = [
@@ -61,30 +54,39 @@ const CATALOG_PRODUCTS = [
   },
 ] as const;
 
+let cachedExportRuns: StudioRun[] | null = null;
+
 export const DataProductExports: React.FC = () => {
   const globalState = useStudioGlobalState();
-  const [runs, setRuns] = useState<StudioRun[]>([]);
-  const [dataset, setDataset] = useState<DatasetSummary | null>(null);
+  const [runs, setRuns] = useState<StudioRun[]>(() => cachedExportRuns ?? []);
+  const [loadingRuns, setLoadingRuns] = useState(() => cachedExportRuns === null);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const loadSeqRef = useRef(0);
 
-  const loadMetadata = useCallback(async () => {
+  const loadRuns = useCallback(async (silent = false) => {
+    const seq = ++loadSeqRef.current;
+    if (!silent) setLoadingRuns(true);
     try {
-      const [runsRes, dsRes] = await Promise.all([
-        studioFetchJson<{ runs: StudioRun[] }>('/api/admin/runs'),
-        studioFetchJson<DatasetSummary>('/api/admin/dataset'),
-      ]);
-      setRuns(runsRes.runs || []);
-      setDataset(dsRes);
+      const runsRes = await studioFetchJson<{ runs: StudioRun[] }>('/api/admin/runs');
+      if (seq !== loadSeqRef.current) return;
+      const nextRuns = runsRes.runs || [];
+      cachedExportRuns = nextRuns;
+      setRuns(nextRuns);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setErrorMsg(err instanceof Error ? err.message : 'Could not load export metadata');
+    } finally {
+      if (!silent && seq === loadSeqRef.current) {
+        setLoadingRuns(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    void loadMetadata();
-  }, [loadMetadata, globalState.datasetRevision]);
+    void loadRuns(cachedExportRuns !== null);
+  }, [loadRuns, globalState.datasetRevision]);
 
   const handleDownloadCatalog = async (productId: string, formatSlug: string, ext: string) => {
     const key = `${productId}:${formatSlug}`;
@@ -122,7 +124,8 @@ export const DataProductExports: React.FC = () => {
     });
   };
 
-  const realCount = Math.max(0, (dataset?.total_examples ?? 0) - (dataset?.demo_count ?? 0));
+  const realCount = Math.max(0, globalState.totalExamples - globalState.demoCount);
+  const isInitialRunsLoading = loadingRuns && runs.length === 0;
 
   return (
     <div data-tour="admin-exports-workspace" className="p-4 sm:p-6 max-w-[1400px] mx-auto space-y-5">
@@ -139,15 +142,21 @@ export const DataProductExports: React.FC = () => {
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="rounded-xl border border-white/10 bg-[#111318] p-3.5">
           <div className="text-[10px] uppercase tracking-wider text-neutral-400">Real Labeled Spectra</div>
-          <div className="mt-1 font-mono text-xl font-bold text-white">{realCount}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-white">
+            {globalState.hasLoadedMeta ? realCount : '…'}
+          </div>
         </div>
         <div className="rounded-xl border border-white/10 bg-[#111318] p-3.5">
           <div className="text-[10px] uppercase tracking-wider text-neutral-400">Demo Spectra</div>
-          <div className="mt-1 font-mono text-xl font-bold text-amber-300">{dataset?.demo_count ?? 0}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-amber-300">
+            {globalState.hasLoadedMeta ? globalState.demoCount : '…'}
+          </div>
         </div>
         <div className="rounded-xl border border-white/10 bg-[#111318] p-3.5">
           <div className="text-[10px] uppercase tracking-wider text-neutral-400">Saved PyTorch Runs</div>
-          <div className="mt-1 font-mono text-xl font-bold text-sky-300">{runs.length}</div>
+          <div className="mt-1 font-mono text-xl font-bold text-sky-300">
+            {isInitialRunsLoading ? '…' : runs.length}
+          </div>
         </div>
         <div className="rounded-xl border border-white/10 bg-[#111318] p-3.5">
           <div className="text-[10px] uppercase tracking-wider text-neutral-400">Attribution</div>
@@ -164,7 +173,11 @@ export const DataProductExports: React.FC = () => {
           </p>
         </div>
 
-        {runs.length === 0 ? (
+        {isInitialRunsLoading ? (
+          <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-neutral-400">
+            Loading saved PyTorch models…
+          </div>
+        ) : runs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-white/10 p-5 text-center text-xs text-neutral-400">
             No trained models saved yet. Train a classifier in <strong>1. Train &amp; Test Studio</strong> first.
           </div>
