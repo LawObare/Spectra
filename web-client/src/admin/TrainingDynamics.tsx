@@ -1024,6 +1024,24 @@ export const TrainingDynamics: React.FC = () => {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleAddClassCard}
+            className="rounded-lg border border-sky-400/40 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[11px] font-semibold text-sky-200 cursor-pointer"
+            title="Add a new draggable sky class card to the workspace"
+          >
+            + Add Class
+          </button>
+          {hiddenClassIds.length > 0 && (
+            <button
+              type="button"
+              onClick={handleRestoreDefaultClasses}
+              className="rounded-lg border border-white/15 bg-white/[0.04] hover:bg-white/[0.1] px-2.5 py-1 text-[11px] font-medium text-neutral-300 hover:text-sky-200 cursor-pointer"
+              title="Restore hidden default sky classes"
+            >
+              Restore Classes ({hiddenClassIds.length})
+            </button>
+          )}
           <div className="inline-flex items-center rounded-lg border border-white/15 bg-black/40 p-0.5 text-[11px]">
             <button
               type="button"
@@ -1259,26 +1277,6 @@ export const TrainingDynamics: React.FC = () => {
                   </div>
                 );
               })}
-
-              {/* Teachable Machine "+ Add a class" Button */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleAddClassCard}
-                  className="w-full rounded-2xl border-2 border-dashed border-white/15 hover:border-sky-400/60 bg-white/[0.02] hover:bg-sky-500/10 py-3.5 text-xs font-semibold text-neutral-300 hover:text-sky-200 transition-all cursor-pointer"
-                >
-                  + Add a Class
-                </button>
-                {hiddenClassIds.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreDefaultClasses}
-                    className="w-full text-center text-[11px] text-neutral-400 hover:text-sky-300 transition-colors cursor-pointer py-1"
-                  >
-                    Restore hidden default classes ({hiddenClassIds.length})
-                  </button>
-                )}
-              </div>
             </div>
 
             {/* MIDDLE COLUMN: DRAGGABLE TRAINING CARD */}
