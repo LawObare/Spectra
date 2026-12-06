@@ -107,12 +107,12 @@ const CLASSIFICATION_SHORTCUTS: ClassificationShortcut[] = [
 ];
 
 const AVATAR_TONES = [
-  'border-sky-500/40 bg-sky-500/15 text-sky-300',
-  'border-amber-500/40 bg-amber-500/15 text-amber-300',
-  'border-emerald-500/40 bg-emerald-500/15 text-emerald-300',
-  'border-violet-500/40 bg-violet-500/15 text-violet-300',
-  'border-rose-500/40 bg-rose-500/15 text-rose-300',
-  'border-cyan-500/40 bg-cyan-500/15 text-cyan-300',
+  'border-sky-400/50 bg-sky-500/20 text-sky-200',
+  'border-amber-400/50 bg-amber-500/20 text-amber-200',
+  'border-emerald-400/50 bg-emerald-500/20 text-emerald-200',
+  'border-violet-400/50 bg-violet-500/20 text-violet-200',
+  'border-rose-400/50 bg-rose-500/20 text-rose-200',
+  'border-cyan-400/50 bg-cyan-500/20 text-cyan-200',
 ];
 
 function avatarToneForHandle(handle: string): string {
@@ -122,6 +122,37 @@ function avatarToneForHandle(handle: string): string {
   }
   return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length];
 }
+
+function getAvatarInitials(handle: string): string {
+  const cleaned = handle.trim();
+  if (!cleaned) return 'OB';
+  if (/^obs[-_]/i.test(cleaned)) {
+    return cleaned.slice(4, 6).toUpperCase() || 'OB';
+  }
+  const parts = cleaned.split(/[-_\s]+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return cleaned.replace(/[^a-z0-9]/gi, '').slice(0, 2).toUpperCase() || 'OB';
+}
+
+const HeartIcon: React.FC<{ filled: boolean; className?: string }> = ({
+  filled,
+  className = 'h-4 w-4',
+}) => (
+  <svg
+    className={className}
+    viewBox="0 0 24 24"
+    fill={filled ? 'currentColor' : 'none'}
+    stroke="currentColor"
+    strokeWidth={1.9}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M19.5 12.572l-7.5 7.428l-7.5 -7.428a5 5 0 1 1 7.5 -6.566a5 5 0 1 1 7.5 6.572" />
+  </svg>
+);
 
 function formatRelativeTime(iso: string): string {
   const ms = Date.parse(iso);
@@ -1053,14 +1084,14 @@ const SkyPatchPreview: React.FC<{
   )}&dec=${encodeURIComponent(String(thread.dec))}&projection=TAN&format=jpg`;
 
   return (
-    <div ref={containerRef} className="border-b border-border/70 bg-[#060911]">
+    <div ref={containerRef} className="rounded-xl border border-white/[0.1] bg-[#0B101B] overflow-hidden">
       {viewMode === 'tensor' && tensor ? (
         <div
           className="flex flex-col sm:flex-row items-stretch"
           onMouseEnter={() => setIsHoverBlinking(true)}
           onMouseLeave={() => setIsHoverBlinking(false)}
         >
-          <div className="relative h-44 w-44 sm:h-48 sm:w-48 shrink-0 self-center sm:self-auto bg-black border-b sm:border-b-0 sm:border-r border-border/60 overflow-hidden">
+          <div className="relative h-48 w-full sm:h-52 sm:w-52 shrink-0 bg-black border-b sm:border-b-0 sm:border-r border-white/[0.08] overflow-hidden">
             <canvas
               ref={stampCanvasRef}
               onClick={() => {
@@ -1076,18 +1107,23 @@ const SkyPatchPreview: React.FC<{
             />
           </div>
 
-          <div className="flex flex-1 flex-col justify-between p-3 gap-2.5 min-w-0">
+          <div className="flex flex-1 flex-col justify-between p-3.5 gap-3 min-w-0 bg-[#0B101B]">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="truncate font-mono text-[10px] font-medium text-primary">
-                [SPHEREx Float32 · {stampMetrics?.modeSummary || stampMode}]
-              </span>
-              <div className="inline-flex rounded-md border border-border bg-background/80 p-0.5 font-mono text-[9px]">
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-white">
+                  {targetLabel}
+                </div>
+                <div className="truncate font-mono text-[10px] text-sky-300">
+                  {stampMetrics?.modeSummary || stampMode}
+                </div>
+              </div>
+              <div className="inline-flex rounded-lg border border-white/15 bg-[#070A12] p-0.5 text-[10px]">
                 <button
                   type="button"
                   onClick={() => setViewMode('tensor')}
-                  className="rounded px-1.5 py-0.5 bg-primary/20 text-primary font-medium"
+                  className="rounded-md px-2 py-0.5 bg-sky-500/25 text-white font-medium cursor-pointer"
                 >
-                  SPHEREx Stamp
+                  SPHEREx
                 </button>
                 <button
                   type="button"
@@ -1095,38 +1131,35 @@ const SkyPatchPreview: React.FC<{
                     setSurveyStage('2mass');
                     setViewMode('survey');
                   }}
-                  className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
+                  className="rounded-md px-2 py-0.5 text-slate-300 hover:text-white cursor-pointer"
                 >
-                  2MASS Survey
+                  2MASS
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 font-mono text-[10px] tabular-nums">
-              <div>
-                <div className="text-[9px] uppercase text-muted-foreground">Peak Amplitude</div>
-                <div className="text-foreground">{stampMetrics?.peakFluxLabel ?? '—'}</div>
+            <div className="space-y-1 text-xs">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-slate-200 tabular-nums">
+                <span>Peak: {stampMetrics?.peakFluxLabel ?? '—'}</span>
+                <span className="text-slate-500">·</span>
+                <span>{stampMetrics?.gridLabel ?? `${tensor.width}×${tensor.height}`}</span>
               </div>
-              <div>
-                <div className="text-[9px] uppercase text-muted-foreground">Sampling</div>
-                <div className="text-foreground">{stampMetrics?.gridLabel ?? `${tensor.width}×${tensor.height}`}</div>
-              </div>
-              <div className="col-span-2 truncate text-[10px] text-muted-foreground">
-                Source: <span className="text-foreground/85">{tensor.sourceBadge}</span>
+              <div className="truncate text-[11px] text-slate-400">
+                {tensor.sourceBadge}
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1 font-mono text-[9px]">
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
               {(['blink', 'difference', 'coadd'] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setStampMode(m)}
                   disabled={m === 'difference' && stampMetrics?.hasDiffPair === false}
-                  className={`rounded border px-1.5 py-0.5 capitalize transition-colors ${
+                  className={`rounded-lg border px-2.5 py-1 font-medium capitalize transition-colors cursor-pointer ${
                     stampMode === m
-                      ? 'border-primary/60 bg-primary/15 text-primary'
-                      : 'border-border bg-background/50 text-muted-foreground hover:text-foreground disabled:opacity-40'
+                      ? 'border-sky-400/60 bg-sky-500/20 text-white'
+                      : 'border-white/15 bg-white/[0.03] text-slate-300 hover:border-white/25 hover:text-white disabled:opacity-40'
                   }`}
                 >
                   {m === 'difference' ? 'Diff' : m}
@@ -1136,85 +1169,110 @@ const SkyPatchPreview: React.FC<{
                 <button
                   type="button"
                   onClick={() => setBlinkEpochSlot((s) => (s === 0 ? 1 : 0))}
-                  className="ml-auto rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-amber-300"
+                  className="rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[10px] font-medium text-amber-200 hover:bg-amber-500/25 cursor-pointer"
                 >
-                  {blinkEpochSlot === 0 ? 'Frame T₀ (Click → Tₙ)' : 'Frame Tₙ (Click → T₀)'}
+                  {blinkEpochSlot === 0 ? 'Frame T₀ ↻' : 'Frame Tₙ ↻'}
                 </button>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2.5">
+              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                {thread.ra.toFixed(3)}°, {thread.dec >= 0 ? `+${thread.dec.toFixed(3)}` : thread.dec.toFixed(3)}° · {thread.fovArcsec}&quot;
+              </span>
+              <button
+                type="button"
+                onClick={onInspectInComparator}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-500/25 hover:text-white cursor-pointer"
+              >
+                <span>Open in Time-Domain</span>
+                <span aria-hidden="true">→</span>
+              </button>
             </div>
           </div>
         </div>
       ) : (
-        <div className="relative h-44 sm:h-48 w-full overflow-hidden group">
-          {!isNearViewport ? (
-            <div className="flex h-full w-full items-center justify-center bg-[#060911] font-mono text-[10px] text-muted-foreground">
-              Preparing sky cutout…
-            </div>
-          ) : surveyStage === 'offline' ? (
-            <canvas ref={offlineCanvasRef} className="block h-full w-full" />
-          ) : (
-            <>
-              <img
-                src={cutoutUrl}
-                alt={`${targetLabel} sky cutout at ${thread.ra.toFixed(4)}°, ${thread.dec.toFixed(4)}°`}
-                loading="lazy"
-                decoding="async"
-                onError={() =>
-                  setSurveyStage((cur) => (cur === '2mass' ? 'dss2' : 'offline'))
-                }
-                className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
-              />
-              {/* Center J2000 Target Crosshair Reticle */}
-              <div
-                className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
-                aria-hidden="true"
-              >
-                <div className="relative h-7 w-7">
-                  <div className="absolute left-1/2 top-0 h-2 w-[1px] -translate-x-1/2 bg-sky-400/90" />
-                  <div className="absolute left-1/2 bottom-0 h-2 w-[1px] -translate-x-1/2 bg-sky-400/90" />
-                  <div className="absolute top-1/2 left-0 h-[1px] w-2 -translate-y-1/2 bg-sky-400/90" />
-                  <div className="absolute top-1/2 right-0 h-[1px] w-2 -translate-y-1/2 bg-sky-400/90" />
+        <div>
+          <div className="relative h-52 sm:h-60 w-full overflow-hidden group">
+            {!isNearViewport ? (
+              <div className="flex h-full w-full items-center justify-center bg-[#060911] font-mono text-xs text-slate-400">
+                Preparing sky cutout…
+              </div>
+            ) : surveyStage === 'offline' ? (
+              <canvas ref={offlineCanvasRef} className="block h-full w-full" />
+            ) : (
+              <>
+                <img
+                  src={cutoutUrl}
+                  alt={`${targetLabel} sky cutout at ${thread.ra.toFixed(4)}°, ${thread.dec.toFixed(4)}°`}
+                  loading="lazy"
+                  decoding="async"
+                  onError={() =>
+                    setSurveyStage((cur) => (cur === '2mass' ? 'dss2' : 'offline'))
+                  }
+                  className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.02]"
+                />
+                {/* Center J2000 Target Crosshair Reticle */}
+                <div
+                  className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                >
+                  <div className="relative h-7 w-7">
+                    <div className="absolute left-1/2 top-0 h-2 w-[1px] -translate-x-1/2 bg-sky-400/90" />
+                    <div className="absolute left-1/2 bottom-0 h-2 w-[1px] -translate-x-1/2 bg-sky-400/90" />
+                    <div className="absolute top-1/2 left-0 h-[1px] w-2 -translate-y-1/2 bg-sky-400/90" />
+                    <div className="absolute top-1/2 right-0 h-[1px] w-2 -translate-y-1/2 bg-sky-400/90" />
+                  </div>
                 </div>
-              </div>
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/35" />
-            </>
-          )}
-
-          <div className="absolute top-2 left-2.5 right-2.5 flex items-center justify-between gap-2">
-            <span className="pointer-events-none rounded-md border border-white/15 bg-black/70 px-2 py-0.5 font-mono text-[10px] tabular-nums text-white/90 backdrop-blur-sm">
-              {thread.ra.toFixed(2)}°, {thread.dec >= 0 ? '+' : ''}
-              {thread.dec.toFixed(2)}° · {thread.fovArcsec}&quot;
-            </span>
-            {tensor && (
-              <div className="inline-flex rounded-md border border-border bg-black/80 p-0.5 font-mono text-[9px] backdrop-blur-sm">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('tensor')}
-                  className="rounded px-1.5 py-0.5 text-muted-foreground hover:text-foreground"
-                >
-                  SPHEREx Stamp
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('survey')}
-                  className="rounded px-1.5 py-0.5 bg-primary/20 text-primary font-medium"
-                >
-                  2MASS Survey
-                </button>
-              </div>
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/30" />
+              </>
             )}
+
+            <div className="absolute top-2.5 left-3 right-3 flex items-center justify-between gap-2">
+              <span className="pointer-events-none rounded-md border border-white/20 bg-black/80 px-2 py-0.5 font-mono text-[10px] tabular-nums text-white backdrop-blur-sm">
+                {surveyStage === 'dss2'
+                  ? 'DSS2 Color'
+                  : surveyStage === 'offline'
+                    ? 'WCS Grid'
+                    : '2MASS JHKs'}
+              </span>
+              {tensor && (
+                <div className="inline-flex rounded-lg border border-white/20 bg-black/85 p-0.5 text-[10px] backdrop-blur-sm">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('tensor')}
+                    className="rounded-md px-2 py-0.5 text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    SPHEREx
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('survey')}
+                    className="rounded-md px-2 py-0.5 bg-sky-500/25 text-white font-medium cursor-pointer"
+                  >
+                    2MASS
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
-          <span className="pointer-events-none absolute bottom-1.5 left-2.5 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[9px] text-white/80 backdrop-blur-sm">
-            N↑ ←E · TAN Sky Cutout
-          </span>
-          <span className="pointer-events-none absolute bottom-1.5 right-2.5 rounded bg-black/60 px-1.5 py-0.5 font-mono text-[9px] text-white/75 backdrop-blur-sm">
-            {surveyStage === 'dss2'
-              ? '[DSS2 Color Cutout · CDS HiPS2FITS]'
-              : surveyStage === 'offline'
-                ? '[WCS Tangent Grid · Offline]'
-                : '[2MASS JHKs Cutout · CDS HiPS2FITS]'}
-          </span>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] bg-[#0B101B] px-3.5 py-2">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-xs font-semibold text-white truncate">{targetLabel}</span>
+              <span className="font-mono text-[11px] text-slate-300 tabular-nums">
+                {thread.ra.toFixed(3)}°, {thread.dec >= 0 ? `+${thread.dec.toFixed(3)}` : thread.dec.toFixed(3)}° · {thread.fovArcsec}&quot;
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onInspectInComparator}
+              className="inline-flex items-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-200 transition-colors hover:bg-sky-500/25 hover:text-white cursor-pointer"
+            >
+              <span>Open in Time-Domain</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
         </div>
       )}
     </div>
@@ -1589,43 +1647,42 @@ export const ObservationDiscussions: React.FC = () => {
 
   return (
     <div
-      className="relative flex h-full w-full justify-center overflow-hidden bg-background bg-cover bg-center bg-no-repeat font-sans text-xs text-foreground"
+      className="relative flex h-full w-full justify-center overflow-hidden bg-[#090C12] bg-cover bg-center bg-no-repeat font-sans text-xs text-slate-100"
       style={{ backgroundImage: "url('/images/galaxy.jpg')" }}
     >
       <div
-        className="pointer-events-none absolute inset-0 bg-background/65 backdrop-blur-[1px]"
+        className="pointer-events-none absolute inset-0 bg-[#090C12]/65 backdrop-blur-[1px]"
         aria-hidden="true"
       />
-      <div className="relative z-10 flex h-full w-full max-w-[1440px] flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
-        {/* LEFT RAIL: Feed Views, External Archives & Zero-Auth Observer Footer */}
+      <div className="relative z-10 flex h-full w-full max-w-[1440px] flex-col lg:flex-row overflow-y-auto lg:overflow-hidden no-scrollbar">
+        {/* LEFT RAIL: Community Rooms, Topic Channels, External Archives & Observer Badge */}
         <aside
           aria-label="Forum Navigation and Archives"
-          className="flex w-full lg:w-[236px] xl:w-[252px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-border/80 bg-card/55 backdrop-blur-md lg:overflow-y-auto px-3.5 py-3 lg:py-4 gap-3 lg:gap-5"
+          className="flex w-full lg:w-[244px] xl:w-[260px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#0C1018]/78 backdrop-blur-md lg:overflow-y-auto no-scrollbar px-3.5 py-3.5 lg:py-4 gap-3.5 lg:gap-5"
         >
-          {/* Feed Navigation Views */}
           <div className="hidden lg:block px-1">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Community Rooms
             </h3>
           </div>
-          <nav className="flex flex-row lg:flex-col gap-1.5 lg:gap-1 overflow-x-auto" aria-label="Feed Scope">
+          <nav className="flex flex-row lg:flex-col gap-1.5 lg:gap-1 overflow-x-auto no-scrollbar" aria-label="Feed Scope">
             <button
               type="button"
               onClick={() => setScopeFilter('ALL')}
               title="Show community sky discoveries across the whole survey"
-              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
                 scopeFilter === 'ALL'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                  ? 'bg-[#171F30] text-white border border-white/[0.08]'
+                  : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <svg className="h-4 w-4 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <svg className="h-4 w-4 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M3 12l9-8 9 8v8a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1v-8z" />
                 </svg>
                 All Discoveries
               </span>
-              <span className="rounded-full bg-background/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+              <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-200">
                 {threads.length}
               </span>
             </button>
@@ -1634,10 +1691,10 @@ export const ObservationDiscussions: React.FC = () => {
               type="button"
               onClick={() => setScopeFilter('TARGET')}
               title="Filter chats posted near your currently selected sky coordinates"
-              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
                 scopeFilter === 'TARGET'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                  ? 'bg-[#171F30] text-white border border-white/[0.08]'
+                  : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5">
@@ -1646,7 +1703,7 @@ export const ObservationDiscussions: React.FC = () => {
                 </svg>
                 Around This Star
               </span>
-              <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300">
+              <span className="rounded-full bg-amber-500/20 px-2 py-0.5 font-mono text-[10px] tabular-nums text-amber-200">
                 {nearbyCount}
               </span>
             </button>
@@ -1655,10 +1712,10 @@ export const ObservationDiscussions: React.FC = () => {
               type="button"
               onClick={() => setScopeFilter('VERIFIED')}
               title="Show only observations confirmed by science team moderators"
-              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors ${
+              className={`flex items-center justify-between gap-2 shrink-0 whitespace-nowrap rounded-lg px-3 py-2 text-left text-xs font-medium transition-colors cursor-pointer ${
                 scopeFilter === 'VERIFIED'
-                  ? 'bg-secondary text-foreground'
-                  : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                  ? 'bg-[#171F30] text-white border border-white/[0.08]'
+                  : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
               }`}
             >
               <span className="flex items-center gap-2.5">
@@ -1667,15 +1724,15 @@ export const ObservationDiscussions: React.FC = () => {
                 </svg>
                 Verified Finds
               </span>
-              <span className="rounded-full bg-background/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+              <span className="rounded-full bg-white/[0.07] px-2 py-0.5 font-mono text-[10px] tabular-nums text-slate-200">
                 {verifiedCount}
               </span>
             </button>
           </nav>
 
           {/* Topic Channels */}
-          <div className="hidden lg:block border-t border-border/70 pt-4">
-            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="hidden lg:block border-t border-white/[0.08] pt-4">
+            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Topic Channels
             </h3>
             <div className="flex flex-col gap-1">
@@ -1692,14 +1749,14 @@ export const ObservationDiscussions: React.FC = () => {
                     type="button"
                     title={ch.desc}
                     onClick={() => setTagFilter((cur) => (cur === ch.tag ? null : ch.tag))}
-                    className={`flex items-center justify-between rounded-md px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                    className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] transition-colors cursor-pointer ${
                       active
-                        ? 'bg-amber-500/15 text-amber-300 font-medium'
-                        : 'text-muted-foreground hover:bg-secondary/50 hover:text-foreground'
+                        ? 'bg-sky-500/20 text-sky-200 font-medium border border-sky-400/35'
+                        : 'text-slate-300 hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
                     <span className="truncate">{ch.label}</span>
-                    <span className="font-mono text-[10px] opacity-75">{ch.tag}</span>
+                    <span className="font-mono text-[10px] text-slate-400">{ch.tag}</span>
                   </button>
                 );
               })}
@@ -1707,8 +1764,8 @@ export const ObservationDiscussions: React.FC = () => {
           </div>
 
           {/* External Astronomical Archive Cross-Match */}
-          <div className="hidden lg:block border-t border-border/70 pt-4">
-            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+          <div className="hidden lg:block border-t border-white/[0.08] pt-4">
+            <h3 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Verify in Archives
             </h3>
             <div className="flex flex-col gap-1">
@@ -1719,10 +1776,10 @@ export const ObservationDiscussions: React.FC = () => {
                   target="_blank"
                   rel="noopener noreferrer"
                   title={arch.desc}
-                  className="group flex items-center justify-between rounded-md px-2.5 py-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground"
+                  className="group flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11px] text-slate-300 transition-colors hover:bg-white/[0.05] hover:text-white"
                 >
                   <span className="truncate font-medium">{arch.name}</span>
-                  <svg className="h-3 w-3 shrink-0 opacity-60 group-hover:text-primary group-hover:opacity-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                  <svg className="h-3 w-3 shrink-0 text-slate-400 group-hover:text-sky-300" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
                   </svg>
                 </a>
@@ -1731,26 +1788,26 @@ export const ObservationDiscussions: React.FC = () => {
           </div>
 
           {/* Bottom Observer Identity & Live Chat Status */}
-          <div className="hidden lg:flex mt-auto border-t border-border/70 pt-3 items-center justify-between gap-2 px-1">
+          <div className="hidden lg:flex mt-auto border-t border-white/[0.08] pt-3 items-center justify-between gap-2 px-1">
             <div className="flex items-center gap-2 min-w-0">
               <div className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(identity.handle)}`}>
-                {identity.handle.slice(-2)}
+                {getAvatarInitials(identity.handle)}
               </div>
               <div className="min-w-0">
-                <div className="truncate font-mono text-[11px] font-medium text-foreground">
+                <div className="truncate font-mono text-[11px] font-medium text-white">
                   {identity.handle}
                 </div>
-                <div className="text-[10px] text-muted-foreground">Ready to chat · No login</div>
+                <div className="text-[10px] text-slate-400">Ready to chat · No login</div>
               </div>
             </div>
             <span
               className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] ${
                 sseConnected
-                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
-                  : 'bg-secondary text-muted-foreground border border-border'
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                  : 'bg-white/[0.05] text-slate-300 border border-white/10'
               }`}
             >
-              <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-neutral-500'}`} />
+              <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-slate-400'}`} />
               {sseConnected ? 'Live' : 'Syncing'}
             </span>
           </div>
@@ -1759,39 +1816,39 @@ export const ObservationDiscussions: React.FC = () => {
         {/* CENTER CHAT STREAM */}
         <section
           aria-label="Community Chat Stream"
-          className="min-w-0 flex-1 lg:overflow-y-auto px-3 py-4 sm:px-6 sm:py-5"
+          className="min-w-0 flex-1 lg:overflow-y-auto no-scrollbar px-3 py-4 sm:px-6 sm:py-5"
         >
-          <div className="mx-auto flex w-full max-w-[700px] flex-col gap-4 pb-8">
+          <div className="mx-auto flex w-full max-w-[720px] flex-col gap-4 pb-10">
             {/* Welcoming Discovery Lounge Header */}
-            <header className="rounded-xl border border-border/80 bg-card/80 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <header className="rounded-2xl border border-white/[0.09] bg-[#111724]/90 backdrop-blur-md px-4 py-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <h2 className="text-base font-semibold text-foreground tracking-tight">
+                  <h2 className="text-base font-semibold text-white tracking-tight">
                     Discovery Lounge
                   </h2>
                   <span
                     className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ${
                       sseConnected
-                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                        : 'bg-secondary text-muted-foreground border border-border'
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/35'
+                        : 'bg-white/[0.06] text-slate-300 border border-white/10'
                     }`}
                   >
-                    <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-neutral-500'}`} />
+                    <span className={`h-1.5 w-1.5 rounded-full ${sseConnected ? 'bg-emerald-400' : 'bg-slate-400'}`} />
                     {sseConnected ? 'Live chat' : 'Reconnecting'}
                   </span>
                 </div>
-                <p className="text-xs text-muted-foreground leading-relaxed">
+                <p className="text-xs text-slate-300 leading-relaxed">
                   Share what you spotted in SPHEREx, compare notes on moving or blinking stars, and team up on new finds.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 shrink-0 font-mono text-[10px] tabular-nums">
-                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-foreground">
+                <span className="rounded-lg border border-white/10 bg-[#0B101B] px-2.5 py-1 text-white">
                   {threads.length} finds
                 </span>
-                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-muted-foreground">
+                <span className="rounded-lg border border-white/10 bg-[#0B101B] px-2.5 py-1 text-slate-300">
                   {totalRepliesCount} replies
                 </span>
-                <span className="rounded-lg border border-border bg-background/80 px-2.5 py-1 text-sky-300">
+                <span className="rounded-lg border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-sky-200">
                   {uniqueExplorersCount} explorers
                 </span>
               </div>
@@ -1801,23 +1858,23 @@ export const ObservationDiscussions: React.FC = () => {
             <form
               data-tour="forum-feed-composer"
               onSubmit={handleCreateThread}
-              className="rounded-xl border border-border/80 bg-card/90 backdrop-blur-md shadow-sm overflow-hidden"
+              className="rounded-2xl border border-white/[0.1] bg-[#111724]/90 backdrop-blur-md shadow-lg overflow-hidden"
             >
-              <div className="flex items-center justify-between gap-2 border-b border-border/60 bg-background/40 px-4 py-2">
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.07] bg-[#0C1018] px-4 py-2.5">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[9px] font-semibold ${avatarToneForHandle(identity.handle)}`}>
-                    {identity.handle.slice(-2)}
+                    {getAvatarInitials(identity.handle)}
                   </div>
-                  <span className="truncate text-[11px] text-muted-foreground">
-                    Posting as <strong className="font-mono text-foreground">{identity.handle}</strong>
+                  <span className="truncate text-[11px] text-slate-300">
+                    Posting as <strong className="font-mono text-white">{identity.handle}</strong>
                   </span>
                 </div>
-                <span className="shrink-0 rounded-full border border-border bg-background/70 px-2 py-0.5 text-[10px] text-muted-foreground">
+                <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-0.5 text-[10px] text-slate-300">
                   No account needed
                 </span>
               </div>
 
-              <div className="px-4 pt-3 pb-2.5 space-y-2">
+              <div className="px-4 pt-3.5 pb-2.5 space-y-2">
                 <input
                   ref={composerTitleRef}
                   id="obs-title"
@@ -1825,7 +1882,7 @@ export const ObservationDiscussions: React.FC = () => {
                   value={newTitle}
                   onChange={(e) => setNewTitle(e.target.value)}
                   placeholder="What did you spot in the sky?"
-                  className="w-full bg-transparent text-sm font-medium text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  className="w-full bg-transparent text-[15px] font-medium text-white placeholder:text-slate-400 focus:outline-none"
                 />
                 <label htmlFor="obs-body" className="sr-only">
                   Share what caught your eye in this field
@@ -1836,12 +1893,12 @@ export const ObservationDiscussions: React.FC = () => {
                   value={newBody}
                   onChange={(e) => setNewBody(e.target.value)}
                   placeholder="Tell the community what caught your eye — a moving point, a sudden dimming, an unusual color, or a question about this patch of sky."
-                  className="w-full resize-none bg-transparent text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  className="w-full resize-none bg-transparent text-[13px] leading-relaxed text-slate-200 placeholder:text-slate-400 focus:outline-none"
                 />
 
                 {/* One-click Conversation Starters */}
                 <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                  <span className="text-[10px] text-muted-foreground">Quick starters:</span>
+                  <span className="text-[11px] text-slate-400">Quick starters:</span>
                   {DISCOVERY_STARTERS.map((starter) => (
                     <button
                       key={starter.id}
@@ -1854,22 +1911,22 @@ export const ObservationDiscussions: React.FC = () => {
                         if (sc) setNewClass(sc.classification);
                         composerTitleRef.current?.focus();
                       }}
-                      className="rounded-full border border-border/80 bg-background/70 px-2.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:border-sky-400/50 hover:text-foreground cursor-pointer"
+                      className="rounded-full border border-white/15 bg-[#0C1018] px-2.5 py-0.5 text-[11px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer"
                     >
                       {starter.label}
                     </button>
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[10px] text-muted-foreground">
-                  <span className="rounded-md border border-border bg-background px-2 py-0.5 text-primary tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 pt-1 font-mono text-[10px] text-slate-300">
+                  <span className="rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-sky-200 tabular-nums">
                     Attached sky view: {activeTargetName || 'Field'} ({ra.toFixed(3)}°, {dec >= 0 ? '+' : ''}{dec.toFixed(3)}° · {fovArcsec}&quot;)
                   </span>
-                  <span className="rounded-md border border-border bg-background px-2 py-0.5 text-foreground/90">
+                  <span className="rounded-md border border-white/10 bg-[#0C1018] px-2 py-0.5 text-slate-200">
                     {CLASSIFICATION_CATEGORIES.find((c) => c.id === newClass)?.label || newClass} ({newConfidence}%)
                   </span>
                   {selectedShortcut && (
-                    <span className="rounded-md border border-primary/40 bg-primary/10 px-2 py-0.5 text-primary">
+                    <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-sky-200">
                       {selectedShortcut.hashtag}
                     </span>
                   )}
@@ -2125,221 +2182,235 @@ export const ObservationDiscussions: React.FC = () => {
                   <article
                     key={t.id}
                     id={`thread-${t.id}`}
-                    className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-4 space-y-3"
+                    className="rounded-2xl border border-white/[0.09] bg-[#111724]/90 backdrop-blur-md p-4 sm:p-5"
                   >
-                    {/* Post Author Header */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(t.authorHandle)}`}>
-                          {t.authorHandle.slice(-2).toUpperCase()}
-                        </div>
-                        <div>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-semibold text-foreground">
-                              {t.authorHandle}
-                            </span>
-                            {t.isModerator && (
-                              <Badge variant="amber" className="text-[9px] px-1.5 py-0">
-                                [Moderator]
-                              </Badge>
-                            )}
-                          </div>
-                          <div
-                            className="text-[11px] text-muted-foreground"
-                            title={`${t.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}
-                          >
-                            {formatRelativeTime(t.timestampIso)}
-                          </div>
-                        </div>
-                      </div>
-
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        onClick={() => handleRestorePinnedState(t, 'navigator')}
-                        className="font-mono text-[10px] text-muted-foreground hover:text-foreground tabular-nums"
-                        title="Center Sky Map on this observation's coordinates"
-                      >
-                        View in Sky ({t.ra.toFixed(2)}°, {t.dec.toFixed(2)}°)
-                      </Button>
-                    </div>
-
-                    {/* Title + Body */}
-                    <div className="space-y-1.5">
-                      <h4 className="text-[15px] font-semibold text-foreground leading-snug">
-                        {t.title}
-                      </h4>
-                      <p className="text-[13px] leading-relaxed text-foreground/90">
-                        {t.body}
-                      </p>
-                    </div>
-
-                    {/* Embedded Sky Snapshot Card */}
-                    <div className="rounded-lg border border-border bg-background/90 overflow-hidden">
-                      <SkyPatchPreview
-                        thread={t}
-                        targetLabel={targetMeta.targetLabel}
-                        benchmarkId={targetMeta.benchmarkId}
-                        installedSections={installedSections}
-                        onInspectInComparator={() => handleRestorePinnedState(t, 'comparator')}
-                      />
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
-                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                          <span className="font-medium text-foreground truncate">
-                            {targetMeta.targetLabel}
-                          </span>
-                          <span className="text-muted-foreground">·</span>
-                          <span className="text-primary">
-                            {t.confidencePct > 0 ? `${catLabel} · ${t.confidencePct}%` : catLabel}
-                          </span>
-                          <span className="text-muted-foreground hidden sm:inline">·</span>
-                          <span className="font-mono text-[10px] text-muted-foreground tabular-nums hidden sm:inline">
-                            {t.ra.toFixed(3)}°, {t.dec >= 0 ? `+${t.dec.toFixed(3)}` : t.dec.toFixed(3)}° · {t.fovArcsec}&quot; ({t.renderMode})
-                          </span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRestorePinnedState(t, 'comparator')}
-                          className="shrink-0 inline-flex items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/20 cursor-pointer"
+                    <div className="flex gap-3.5">
+                      {/* Left Avatar + Thread Rail */}
+                      <div className="flex w-10 shrink-0 flex-col items-center">
+                        <div
+                          className={`flex h-10 w-10 items-center justify-center rounded-full border font-mono text-xs font-semibold ${avatarToneForHandle(t.authorHandle)}`}
                         >
-                          Open in Time-Domain
-                          <span aria-hidden="true">→</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Hashtags Row */}
-                    {t.hashtags && t.hashtags.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {t.hashtags.map((rawTag) => {
-                          const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={() =>
-                                setTagFilter((cur) => (cur === tag ? null : tag))
-                              }
-                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] transition-colors ${
-                                tagFilter === tag
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : 'text-muted-foreground hover:bg-secondary hover:text-foreground'
-                              }`}
-                            >
-                              {tag}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {/* Action / Reaction Footer Bar */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => void handleUpvoteThread(t.id)}
-                          disabled={Boolean(upvotedIds[t.id])}
-                          className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] tabular-nums transition-colors ${
-                            upvotedIds[t.id] || t.upvotes > 0
-                              ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                              : 'border-border bg-secondary/40 text-muted-foreground hover:text-foreground'
-                          }`}
-                          title="Mark this find as helpful"
-                        >
-                          <span aria-hidden="true">▲</span>
-                          <span>Helpful · {t.upvotes}</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedReplies((prev) => ({ ...prev, [t.id]: !repliesOpen }))
-                          }
-                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/40 px-2.5 py-1 text-[11px] tabular-nums text-muted-foreground transition-colors hover:text-foreground"
-                          title="Join or view replies"
-                        >
-                          <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M8 10h8m-8 4h5m-7 5l-4 1 1-4V5a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H6z" />
-                          </svg>
-                          <span>{t.replies.length === 0 ? 'Reply' : `Discuss · ${t.replies.length}`}</span>
-                        </button>
+                          {getAvatarInitials(t.authorHandle)}
+                        </div>
+                        {repliesOpen && (
+                          <div className="mt-2.5 w-[1.5px] flex-1 rounded-full bg-white/[0.1]" aria-hidden="true" />
+                        )}
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-1">
-                        {CLASSIFICATION_SHORTCUTS.map((shortcut) => {
-                          const votes = t.classVotes?.[shortcut.voteKey] ?? 0;
-                          return (
-                            <button
-                              key={shortcut.id}
-                              type="button"
-                              onClick={() => void handleClassificationVote(t, shortcut)}
-                              className="rounded-md border border-border bg-background/60 px-1.5 py-0.5 font-mono text-[9px] text-muted-foreground transition-colors hover:border-primary/50 hover:text-foreground"
-                            >
-                              {shortcut.hashtag}
-                              {votes > 0 ? ` · ${votes}` : ''}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Replies & Quick Reply Form */}
-                    {repliesOpen && (
-                      <div className="space-y-2.5 border-t border-border/70 pt-3 pl-3 border-l-2 border-l-border/60">
-                        {t.replies.map((r) => (
-                          <div
-                            key={r.id}
-                            className="rounded-lg border border-border/80 bg-background/80 p-2.5 text-xs"
-                          >
-                            <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
-                              <span className={`inline-flex h-5 w-5 items-center justify-center rounded-full border font-mono text-[8px] font-semibold ${avatarToneForHandle(r.authorHandle)}`}>
-                                {r.authorHandle.slice(-2).toUpperCase()}
+                      {/* Right Post Column */}
+                      <div className="min-w-0 flex-1 space-y-3">
+                        {/* Author Header */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-[14px] font-semibold text-white">
+                                {t.authorHandle}
                               </span>
-                              <span className="font-mono font-medium text-foreground">
-                                {r.authorHandle}
-                              </span>
-                              {r.isModerator && (
-                                <Badge variant="amber" className="text-[9px] px-1 py-0">
-                                  [Moderator]
+                              {t.isModerator && (
+                                <Badge variant="amber" className="text-[10px] px-1.5 py-0">
+                                  Moderator
                                 </Badge>
                               )}
-                              <span>·</span>
-                              <span title={`${r.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}>
-                                {formatRelativeTime(r.timestampIso)}
+                              <span
+                                className="text-xs text-slate-400"
+                                title={`${t.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}
+                              >
+                                · {formatRelativeTime(t.timestampIso)}
                               </span>
                             </div>
-                            <p className="mt-1.5 text-xs leading-relaxed text-foreground/90">{r.body}</p>
                           </div>
-                        ))}
 
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            void handleAddReply(t.id);
-                          }}
-                          className="flex items-center gap-2 pt-0.5"
-                        >
-                          <Input
-                            type="text"
-                            value={replyDrafts[t.id] || ''}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
-                            }
-                            placeholder="Join the conversation — share what you see or ask a question…"
-                            className="flex-1 h-8 text-xs bg-background"
-                          />
-                          <Button
-                            type="submit"
-                            variant="secondary"
-                            size="xs"
-                            disabled={!(replyDrafts[t.id] || '').trim()}
+                          <button
+                            type="button"
+                            onClick={() => handleRestorePinnedState(t, 'navigator')}
+                            className="shrink-0 text-xs font-medium text-slate-300 hover:text-sky-300 transition-colors cursor-pointer tabular-nums"
+                            title="Center Sky Map on this observation's coordinates"
                           >
-                            Send
-                          </Button>
-                        </form>
+                            View in Sky ↗
+                          </button>
+                        </div>
+
+                        {/* Headline + Conversational Body + Hashtags */}
+                        <div className="space-y-1.5">
+                          <h4 className="text-[17px] font-semibold text-white leading-snug">
+                            {t.title}
+                          </h4>
+                          <p className="text-[14px] leading-relaxed text-slate-200">
+                            {t.body}
+                          </p>
+                          {t.hashtags && t.hashtags.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              {t.hashtags.map((rawTag) => {
+                                const tag = rawTag.startsWith('#') ? rawTag : `#${rawTag}`;
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    onClick={() =>
+                                      setTagFilter((cur) => (cur === tag ? null : tag))
+                                    }
+                                    className={`text-xs font-medium transition-colors cursor-pointer ${
+                                      tagFilter === tag
+                                        ? 'text-amber-300 underline'
+                                        : 'text-sky-400 hover:text-sky-300'
+                                    }`}
+                                  >
+                                    {tag}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Media Attachment */}
+                        <SkyPatchPreview
+                          thread={t}
+                          targetLabel={targetMeta.targetLabel}
+                          benchmarkId={targetMeta.benchmarkId}
+                          installedSections={installedSections}
+                          onInspectInComparator={() => handleRestorePinnedState(t, 'comparator')}
+                        />
+
+                        {/* Social Action Bar (Comments, Tags, Heart Like) */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedReplies((prev) => ({ ...prev, [t.id]: !repliesOpen }))
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white cursor-pointer"
+                              title="Join or view comments"
+                            >
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8m-8 4h5m-7 5l-4 1 1-4V5a2 2 0 012-2h14a2 2 0 012 2v10a2 2 0 01-2 2H6z" />
+                              </svg>
+                              <span>
+                                {t.replies.length === 0
+                                  ? 'Comment'
+                                  : `${t.replies.length} ${t.replies.length === 1 ? 'Comment' : 'Comments'}`}
+                              </span>
+                            </button>
+
+                            <div className="hidden sm:flex flex-wrap items-center gap-1">
+                              {CLASSIFICATION_SHORTCUTS.map((shortcut) => {
+                                const votes = t.classVotes?.[shortcut.voteKey] ?? 0;
+                                return (
+                                  <button
+                                    key={shortcut.id}
+                                    type="button"
+                                    onClick={() => void handleClassificationVote(t, shortcut)}
+                                    className="rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-slate-300 transition-colors hover:border-sky-400/50 hover:text-white cursor-pointer"
+                                  >
+                                    {shortcut.hashtag}
+                                    {votes > 0 ? ` · ${votes}` : ''}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void handleUpvoteThread(t.id)}
+                            disabled={Boolean(upvotedIds[t.id])}
+                            aria-pressed={Boolean(upvotedIds[t.id])}
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                              upvotedIds[t.id]
+                                ? 'text-rose-400 bg-rose-500/15'
+                                : t.upvotes > 0
+                                  ? 'text-rose-300 hover:bg-rose-500/15 hover:text-rose-400'
+                                  : 'text-slate-300 hover:bg-rose-500/15 hover:text-rose-400'
+                            }`}
+                            title="Like this discovery"
+                          >
+                            <HeartIcon filled={Boolean(upvotedIds[t.id]) || t.upvotes > 0} className="h-4 w-4" />
+                            <span>{t.upvotes}</span>
+                          </button>
+                        </div>
+
+                        {/* Clean Inline Threaded Comments */}
+                        {repliesOpen && (
+                          <div className="space-y-3.5 border-t border-white/[0.08] pt-3.5">
+                            {t.replies.map((r) => (
+                              <div key={r.id} className="flex items-start gap-2.5">
+                                <span
+                                  className={`mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(r.authorHandle)}`}
+                                >
+                                  {getAvatarInitials(r.authorHandle)}
+                                </span>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-xs font-semibold text-white">
+                                      {r.authorHandle}
+                                    </span>
+                                    {r.isModerator && (
+                                      <Badge variant="amber" className="text-[9px] px-1.5 py-0">
+                                        Moderator
+                                      </Badge>
+                                    )}
+                                    <span
+                                      className="text-[11px] text-slate-400"
+                                      title={`${r.timestampIso.slice(0, 16).replace('T', ' ')} UTC`}
+                                    >
+                                      {formatRelativeTime(r.timestampIso)}
+                                    </span>
+                                  </div>
+                                  <p className="text-[13px] leading-relaxed text-slate-200">{r.body}</p>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setReplyDrafts((prev) => ({
+                                        ...prev,
+                                        [t.id]: prev[t.id]?.startsWith(`@${r.authorHandle}`)
+                                          ? prev[t.id]
+                                          : `@${r.authorHandle} ${prev[t.id] || ''}`.trimStart(),
+                                      }));
+                                      document.getElementById(`reply-input-${t.id}`)?.focus();
+                                    }}
+                                    className="text-[11px] font-medium text-slate-400 hover:text-sky-300 transition-colors cursor-pointer"
+                                  >
+                                    Reply
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleAddReply(t.id);
+                              }}
+                              className="flex items-center gap-2.5 pt-1"
+                            >
+                              <span
+                                className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border font-mono text-[10px] font-semibold ${avatarToneForHandle(identity.handle)}`}
+                              >
+                                {getAvatarInitials(identity.handle)}
+                              </span>
+                              <input
+                                id={`reply-input-${t.id}`}
+                                type="text"
+                                value={replyDrafts[t.id] || ''}
+                                onChange={(e) =>
+                                  setReplyDrafts((prev) => ({ ...prev, [t.id]: e.target.value }))
+                                }
+                                placeholder="Write a comment…"
+                                className="flex-1 rounded-xl border border-white/15 bg-[#0C1018] px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-sky-400/60 focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                disabled={!(replyDrafts[t.id] || '').trim()}
+                                className="h-8 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:bg-white/[0.07] disabled:text-slate-500 px-3.5 text-xs font-semibold text-white transition-colors cursor-pointer"
+                              >
+                                Send
+                              </button>
+                            </form>
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </article>
                 );
               })}
@@ -2347,22 +2418,22 @@ export const ObservationDiscussions: React.FC = () => {
           </div>
         </section>
 
-        {/* RIGHT RAIL: Active Field Card, Classifications Filter (replaces dropdown), Trending Topics, Top Discussions */}
+        {/* RIGHT RAIL: Active Field Card, Classifications Filter, Popular Tags, Active Conversations */}
         <aside
           aria-label="Classifications and Trending Topics"
-          className="flex w-full lg:w-[276px] xl:w-[300px] shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-border/80 bg-card/55 backdrop-blur-md lg:overflow-y-auto p-4 gap-5"
+          className="flex w-full lg:w-[276px] xl:w-[300px] shrink-0 flex-col border-t lg:border-t-0 lg:border-l border-white/[0.08] bg-[#0C1018]/78 backdrop-blur-md lg:overflow-y-auto no-scrollbar p-4 gap-5"
         >
           {/* Active Sky Field Highlight Card */}
-          <div className="rounded-xl border border-border/80 bg-card/85 backdrop-blur-md p-3.5 space-y-2.5">
+          <div className="rounded-2xl border border-white/[0.09] bg-[#111724]/90 backdrop-blur-md p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-foreground truncate">
+              <span className="text-xs font-semibold text-white truncate">
                 {activeTargetName || 'Your Active Sky View'}
               </span>
               <Badge variant="amber" className="shrink-0 font-mono text-[9px]">
                 Community
               </Badge>
             </div>
-            <p className="font-mono text-[11px] tabular-nums text-muted-foreground leading-relaxed">
+            <p className="font-mono text-[11px] tabular-nums text-slate-300 leading-relaxed">
               RA {ra.toFixed(4)}° · Dec {dec >= 0 ? `+${dec.toFixed(4)}` : dec.toFixed(4)}° · {fovArcsec}&quot; ({renderMode})
             </p>
             <div className="grid grid-cols-2 gap-2 pt-0.5">
@@ -2391,12 +2462,12 @@ export const ObservationDiscussions: React.FC = () => {
           {/* Classifications List */}
           <div role="region" aria-label="Classifications">
             <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-xs font-semibold text-foreground">Browse by Discovery Type</h3>
+              <h3 className="text-xs font-semibold text-white">Browse by Discovery Type</h3>
               {classFilter !== 'ALL' && (
                 <button
                   type="button"
                   onClick={() => setClassFilter('ALL')}
-                  className="text-[10px] text-primary hover:underline"
+                  className="text-[10px] text-sky-400 hover:underline cursor-pointer"
                 >
                   Clear
                 </button>
@@ -2407,14 +2478,14 @@ export const ObservationDiscussions: React.FC = () => {
                 type="button"
                 aria-pressed={classFilter === 'ALL'}
                 onClick={() => setClassFilter('ALL')}
-                className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors ${
+                className={`flex items-center justify-between rounded-lg border px-2.5 py-2 text-left text-[11px] transition-colors cursor-pointer ${
                   classFilter === 'ALL'
-                    ? 'border-border bg-card text-foreground font-medium'
-                    : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground'
+                    ? 'border-white/15 bg-[#171F30] text-white font-medium'
+                    : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
                 }`}
               >
                 <span className="truncate">All Classifications</span>
-                <span className="ml-2 shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                <span className="ml-2 shrink-0 font-mono text-[10px] tabular-nums text-slate-300">
                   {threads.length}
                 </span>
               </button>
@@ -2427,16 +2498,16 @@ export const ObservationDiscussions: React.FC = () => {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setClassFilter(active ? 'ALL' : cat.id)}
-                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+                    className={`flex items-center justify-between rounded-lg border px-2.5 py-1.5 text-left text-[11px] transition-colors cursor-pointer ${
                       active
-                        ? 'border-primary/50 bg-card text-foreground font-medium'
-                        : 'border-transparent text-muted-foreground hover:bg-card/60 hover:text-foreground'
+                        ? 'border-sky-400/50 bg-[#171F30] text-white font-medium'
+                        : 'border-transparent text-slate-300 hover:bg-white/[0.05] hover:text-white'
                     }`}
                   >
                     <span className="truncate">{cat.label}</span>
                     <span
                       className={`ml-2 shrink-0 font-mono text-[10px] tabular-nums ${
-                        count > 0 ? 'text-primary' : 'text-muted-foreground/60'
+                        count > 0 ? 'text-sky-300' : 'text-slate-500'
                       }`}
                     >
                       {count}
@@ -2447,10 +2518,10 @@ export const ObservationDiscussions: React.FC = () => {
             </div>
           </div>
 
-          {/* Trending Topics (dynamic tags from live archive discussions) */}
+          {/* Popular Tags */}
           {trendingTopics.length > 0 && (
             <div role="region" aria-label="Trending Topics">
-              <h3 className="mb-2 text-xs font-semibold text-foreground">Popular Tags</h3>
+              <h3 className="mb-2 text-xs font-semibold text-white">Popular Tags</h3>
               <div className="flex flex-wrap gap-1.5">
                 {trendingTopics.map(([tag]) => (
                   <button
@@ -2458,10 +2529,10 @@ export const ObservationDiscussions: React.FC = () => {
                     type="button"
                     aria-pressed={tagFilter === tag}
                     onClick={() => setTagFilter((cur) => (cur === tag ? null : tag))}
-                    className={`rounded-md border px-2 py-1 font-mono text-[10px] transition-colors ${
+                    className={`rounded-md border px-2 py-1 font-mono text-[10px] transition-colors cursor-pointer ${
                       tagFilter === tag
-                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                        : 'border-border bg-card text-muted-foreground hover:text-foreground'
+                        ? 'border-amber-400/50 bg-amber-500/20 text-amber-200'
+                        : 'border-white/10 bg-[#111724] text-slate-300 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     {tag}
@@ -2471,11 +2542,11 @@ export const ObservationDiscussions: React.FC = () => {
             </div>
           )}
 
-          {/* Top Discussions */}
+          {/* Active Conversations */}
           {topDiscussions.length > 0 && (
             <div role="region" aria-label="Top Discussions">
-              <h3 className="mb-2 text-xs font-semibold text-foreground">Active Conversations</h3>
-              <div className="flex flex-col divide-y divide-border/60">
+              <h3 className="mb-2 text-xs font-semibold text-white">Active Conversations</h3>
+              <div className="flex flex-col divide-y divide-white/[0.07]">
                 {topDiscussions.map((item) => (
                   <button
                     key={item.id}
@@ -2489,13 +2560,13 @@ export const ObservationDiscussions: React.FC = () => {
                         block: 'center',
                       });
                     }}
-                    className="py-2.5 text-left transition-colors hover:text-primary"
+                    className="py-2.5 text-left transition-colors hover:text-sky-300 cursor-pointer"
                   >
-                    <div className="line-clamp-2 text-[11px] font-medium text-foreground/90 leading-snug">
+                    <div className="line-clamp-2 text-[11px] font-medium text-slate-200 leading-snug">
                       {item.title}
                     </div>
-                    <div className="mt-1 font-mono text-[10px] text-muted-foreground">
-                      {item.replies.length} replies · {item.upvotes} upvotes
+                    <div className="mt-1 font-mono text-[10px] text-slate-400">
+                      {item.replies.length} comments · {item.upvotes} likes
                     </div>
                   </button>
                 ))}
