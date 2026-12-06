@@ -570,6 +570,7 @@ export const CelestialNavigator: React.FC = () => {
   const [coverageZones, setCoverageZones] = useState<Array<{ ra: number; dec: number; count: number }>>([]);
   const {
     installedSections,
+    hasLoadedSections,
     installError,
     refreshInstalledSections,
     startSectionInstall,
@@ -727,6 +728,7 @@ export const CelestialNavigator: React.FC = () => {
     () => installedSections.filter((s) => s.status === 'ready'),
     [installedSections]
   );
+  const isInitialSectionsLoading = !hasLoadedSections && readyInstalledSections.length === 0;
   const readyInstalledSectionsRef = useRef(readyInstalledSections);
   readyInstalledSectionsRef.current = readyInstalledSections;
   const readySectionsGeometryKey = useMemo(
@@ -1882,7 +1884,7 @@ export const CelestialNavigator: React.FC = () => {
                 aria-pressed={showInstalledSections}
               >
                 <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)] shrink-0" />
-                <span>Installed ({readyInstalledSections.length})</span>
+                <span>Installed ({isInitialSectionsLoading ? '…' : readyInstalledSections.length})</span>
               </button>
               {activeDownloadingSections.length > 0 && (
                 <span
@@ -2423,11 +2425,15 @@ export const CelestialNavigator: React.FC = () => {
         <div className="border-b border-border bg-background/60 px-3 py-2">
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-medium text-foreground">
-              Installed Sections ({readyInstalledSections.length})
+              Installed Sections ({isInitialSectionsLoading ? '…' : readyInstalledSections.length})
             </span>
             <span className="text-[10px] text-muted-foreground">Shared across Tabs 2, 3 &amp; 4</span>
           </div>
-          {readyInstalledSections.length === 0 ? (
+          {isInitialSectionsLoading ? (
+            <p className="mt-1 text-[10px] text-muted-foreground">
+              Loading installed cutout sections…
+            </p>
+          ) : readyInstalledSections.length === 0 ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
               Select any sky region and click <strong>Install Cutout Section</strong> to save it for offline/instant use.
             </p>
