@@ -518,9 +518,9 @@ async def _get_app_pool(request: Request):
 @router.get("/dataset")
 async def get_studio_dataset(request: Request):
     """Return labeled sky examples, per-class counts, empty-state flag, and demo-data flag."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
-    examples = await studio.list_labeled_examples(pool)
+    examples = await studio.list_labeled_examples(pool, include_spectrum=False)
     class_map: dict[int, dict[str, Any]] = {
         c["id"]: {**c, "count": 0} for c in studio.STUDIO_CLASSES
     }
@@ -748,10 +748,19 @@ async def abort_real_studio_run():
 @router.get("/runs")
 async def get_studio_runs(request: Request, limit: int = Query(default=20, ge=1, le=50)):
     """Return persisted training runs, live epoch frames, and active model status."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
     runs = await studio.list_studio_runs(pool, limit=limit)
-    _, active_meta = await studio.load_promoted_studio_model(pool, "SpectralResNet102")
+    promoted_resnet = next(
+        (
+            r
+            for r in runs
+            if r.get("is_promoted") and r.get("model_architecture") == "SpectralResNet102"
+        ),
+        None,
+    )
+    promoted_any = promoted_resnet or next((r for r in runs if r.get("is_promoted")), None)
+    active_meta = promoted_any or studio._ACTIVE_RUN_META.get("SpectralResNet102")
     return {
         "runs": runs,
         "active_run": active_meta,
@@ -779,7 +788,7 @@ async def promote_studio_checkpoint(body: PromoteRunRequest, request: Request):
 @router.delete("/runs/{run_id}", dependencies=[Depends(require_studio_write)])
 async def delete_studio_checkpoint(run_id: str, request: Request):
     """Permanently delete/discard a saved model checkpoint."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
     deleted = await studio.delete_studio_run(pool, run_id)
     if not deleted:
@@ -790,7 +799,7 @@ async def delete_studio_checkpoint(run_id: str, request: Request):
 @router.get("/models/{run_id}/download")
 async def download_model_weights(run_id: str, request: Request):
     """Download the real PyTorch .pt state_dict file for a persisted training run."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     pool = await _get_app_pool(request)
     pt_bytes = await studio.get_run_weights_pt_bytes(pool, run_id)
     if pt_bytes is None:
@@ -855,14 +864,14 @@ async def get_review_queue(
     model_architecture: str = Query(default="SpectralResNet102", pattern="^(SpectralResNet102|AstroFeatureSVM)$"),
 ):
     """Score real installed cutouts with the active model and sort by lowest confidence first."""
-    studio = _ml_studio()
+    studio = await asyncio.to_thread(_ml_studio)
     sec_api = _sections_api()
     pool = await _get_app_pool(request)
 
     (model, active_meta), sec_resp, labeled, runs = await asyncio.gather(
         studio.load_promoted_studio_model(pool, model_architecture),
         sec_api.list_installed_sections(request=request, q=None, status="ready", limit=40, offset=0),
-        studio.list_labeled_examples(pool),
+        studio.list_labeled_examples(pool, include_spectrum=False),
         studio.list_studio_runs(pool, limit=1),
     )
 
@@ -872,76 +881,143 @@ async def get_review_queue(
         for ex in labeled
         if ex.get("section_id")
     }
+    latest_cm = runs[0].get("confusion_matrix") if runs else None
+
+    # Fast untrained short-circuit: avoid querying spectra or decompressing tensors when no model is promoted
+    if model is None:
+        items = [
+            {
+                "section": sec,
+                "section_id": str(sec["section_id"]),
+                "target_name": sec.get("label", str(sec["section_id"])),
+                "ra": sec.get("ra"),
+                "dec": sec.get("dec"),
+                "predicted_class_id": None,
+                "predicted_class_name": "Not Trained Yet",
+                "confidence": 0.0,
+                "probabilities": [],
+                "explanation": "Train a model in Train & Test Studio first to score sky cutouts.",
+                "wavelengths_um": [],
+                "flux_jy": [],
+                "gradcam_102": [],
+                "human_label": existing["class_label"] if existing else None,
+                "human_class_id": existing["class_id"] if existing else None,
+                "example_id": existing["example_id"] if existing else None,
+                "disagreement": False,
+            }
+            for sec in ready_sections
+            for existing in (label_by_section.get(str(sec["section_id"])),)
+        ]
+        return {
+            "items": items,
+            "classes": studio.STUDIO_CLASSES,
+            "active_run": active_meta,
+            "confusion_matrix": latest_cm,
+            **_studio_write_status(),
+        }
+
+    # 1. Batch-fetch uncached cached spectrum_json rows in one SQL query
+    uncached_ids = [
+        str(sec["section_id"])
+        for sec in ready_sections
+        if str(sec["section_id"]) not in _REVIEW_SPEC_CACHE
+    ]
+    if uncached_ids and pool is not None:
+        try:
+            async with pool.acquire() as conn:
+                spec_rows = await conn.fetch(
+                    """
+                    SELECT section_id, spectrum_json
+                    FROM installed_sections
+                    WHERE section_id = ANY($1::text[]) AND spectrum_json IS NOT NULL
+                    """,
+                    uncached_ids,
+                )
+            for row in spec_rows:
+                sid = str(row["section_id"])
+                raw_spec = row["spectrum_json"]
+                if not raw_spec:
+                    continue
+                parsed = json.loads(raw_spec) if isinstance(raw_spec, str) else dict(raw_spec)
+                if parsed:
+                    _REVIEW_SPEC_CACHE[sid] = parsed
+        except Exception:  # noqa: BLE001, S110
+            pass
+
+    # 2. Fallback for any remaining missing spectra (disk benchmarks or rows with NULL spectrum_json)
+    spec_sem = asyncio.Semaphore(4)
 
     async def _get_cached_spec(sid: str) -> dict[str, Any] | None:
         cached = _REVIEW_SPEC_CACHE.get(sid)
         if cached is not None:
             return cached
-        try:
-            spec = await sec_api.get_installed_section_spectrum(
-                sid,
-                request=request,
-                px=None,
-                py=None,
-                epoch=None,
-                normalize=False,
-                aperture_radius=None,
-                annulus_inner=None,
-                annulus_outer=None,
-                sample_mode="primary",
-            )
-            _REVIEW_SPEC_CACHE[sid] = spec
-            return spec
-        except Exception:  # noqa: BLE001
-            return None
+        async with spec_sem:
+            cached = _REVIEW_SPEC_CACHE.get(sid)
+            if cached is not None:
+                return cached
+            try:
+                spec = await sec_api.get_installed_section_spectrum(
+                    sid,
+                    request=request,
+                    px=None,
+                    py=None,
+                    epoch=None,
+                    normalize=False,
+                    aperture_radius=None,
+                    annulus_inner=None,
+                    annulus_outer=None,
+                    sample_mode="primary",
+                )
+                _REVIEW_SPEC_CACHE[sid] = spec
+                return spec
+            except Exception:  # noqa: BLE001
+                return None
 
     specs = await asyncio.gather(*(_get_cached_spec(str(sec["section_id"])) for sec in ready_sections))
+    valid_pairs = [
+        (sec, spec)
+        for sec, spec in zip(ready_sections, specs, strict=True)
+        if spec is not None
+    ]
 
-    def _score_all() -> list[dict[str, Any]]:
-        scored: list[dict[str, Any]] = []
-        for sec, spec in zip(ready_sections, specs, strict=True):
-            if spec is None:
-                continue
-            sid = str(sec["section_id"])
-            try:
-                pred = studio.predict_spectrum_with_gradcam(
-                    model,
-                    spec,
-                    model_name=model_architecture,
-                )
-                existing = label_by_section.get(sid)
-                top_cid = pred["top_class_id"]
-                disagreement = bool(
-                    existing is not None and top_cid is not None and int(existing["class_id"]) != int(top_cid)
-                )
-                scored.append(
-                    {
-                        "section": sec,
-                        "section_id": sid,
-                        "target_name": sec.get("label", sid),
-                        "ra": sec.get("ra"),
-                        "dec": sec.get("dec"),
-                        "predicted_class_id": top_cid,
-                        "predicted_class_name": pred["top_class_name"],
-                        "confidence": pred["confidence"],
-                        "probabilities": pred["probabilities"],
-                        "explanation": pred["explanation"],
-                        "wavelengths_um": pred["wavelengths_um"],
-                        "flux_jy": spec.get("flux_jy", []),
-                        "gradcam_102": pred["gradcam_102"],
-                        "human_label": existing["class_label"] if existing else None,
-                        "human_class_id": existing["class_id"] if existing else None,
-                        "example_id": existing["example_id"] if existing else None,
-                        "disagreement": disagreement,
-                    }
-                )
-            except Exception:  # noqa: BLE001, S112
-                continue
-        scored.sort(key=lambda x: (not x["disagreement"], float(x["confidence"])))
-        return scored
+    preds = await asyncio.to_thread(
+        studio.predict_spectra_batch,
+        model,
+        [sp for _, sp in valid_pairs],
+        model_name=model_architecture,
+    )
 
-    items = await asyncio.to_thread(_score_all)
-    latest_cm = runs[0].get("confusion_matrix") if runs else None
+    items: list[dict[str, Any]] = []
+    for (sec, _spec), pred in zip(valid_pairs, preds, strict=True):
+        sid = str(sec["section_id"])
+        existing = label_by_section.get(sid)
+        top_cid = pred["top_class_id"]
+        disagreement = bool(
+            existing is not None and top_cid is not None and int(existing["class_id"]) != int(top_cid)
+        )
+        items.append(
+            {
+                "section": sec,
+                "section_id": sid,
+                "target_name": sec.get("label", sid),
+                "ra": sec.get("ra"),
+                "dec": sec.get("dec"),
+                "predicted_class_id": top_cid,
+                "predicted_class_name": pred["top_class_name"],
+                "confidence": pred["confidence"],
+                "probabilities": pred["probabilities"],
+                "explanation": pred["explanation"],
+                "wavelengths_um": [],
+                "flux_jy": [],
+                "gradcam_102": [],
+                "human_label": existing["class_label"] if existing else None,
+                "human_class_id": existing["class_id"] if existing else None,
+                "example_id": existing["example_id"] if existing else None,
+                "disagreement": disagreement,
+            }
+        )
+    items.sort(key=lambda x: (not x["disagreement"], float(x["confidence"])))
+
     return {
         "items": items,
         "classes": studio.STUDIO_CLASSES,
