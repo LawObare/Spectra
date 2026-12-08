@@ -1,31 +1,25 @@
 import React from 'react';
 import { NasaMeatballSvg } from './GlobalCommandHeader';
-import { useCommunityLoopStats, formatCount } from '../hooks/useCommunityLoopStats';
 
 interface MissionHeroProps {
   onLaunchWorkstation: () => void;
   onStartGuidedTour?: () => void;
   onSelectDiscovery?: (discoveryId: string) => void;
-  onOpenDiscussions?: () => void;
-  onOpenAiStudio?: () => void;
 }
 
 export const MissionHero: React.FC<MissionHeroProps> = ({
   onLaunchWorkstation,
   onStartGuidedTour,
-  onOpenDiscussions,
-  onOpenAiStudio,
 }) => {
-  const loopStats = useCommunityLoopStats();
   return (
     <section
       id="mission-hero"
       className="relative w-full min-h-[calc(100svh-56px)] flex items-center text-white select-none"
     >
-      <div className="relative z-20 w-full max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-16 xl:px-20 py-20 sm:py-24 lg:py-28 flex flex-col justify-between gap-14 lg:gap-20">
-        <div>
+      <div className="relative z-20 w-full max-w-[1600px] mx-auto px-6 sm:px-10 lg:px-16 xl:px-20 py-6 sm:py-8 lg:py-9 lg:min-h-[calc(100svh-56px)] flex flex-col justify-between gap-14 lg:gap-20">
+        <div className="flex flex-1 flex-col justify-between">
           {/* Top Federal & Agency Badging Strip */}
-          <div className="flex flex-wrap items-center gap-3 mb-10 text-xs text-neutral-400">
+          <div className="flex flex-wrap items-center gap-3 mb-16 lg:mb-20 text-xs text-neutral-400">
             <div className="flex items-center gap-2">
               <NasaMeatballSvg className="h-7 w-8" />
               <span className="font-semibold text-white tracking-wide uppercase text-[11px]">
@@ -45,18 +39,18 @@ export const MissionHero: React.FC<MissionHeroProps> = ({
 
           {/* Hero Title Block */}
           <div className="max-w-5xl">
-            <h1 className="text-6xl sm:text-7xl md:text-8xl font-extrabold tracking-tight text-white mb-6 leading-[1.02] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
+            <h1 className="text-6xl sm:text-7xl md:text-8xl font-extrabold tracking-tight text-white mb-14 lg:mb-16 leading-[1.02] drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
               SPHEREx
             </h1>
-            <p className="text-xl sm:text-2xl font-normal text-neutral-100 leading-relaxed mb-6 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
+            <p className="text-xl sm:text-2xl font-normal text-neutral-100 leading-relaxed mb-14 lg:mb-16 drop-shadow-[0_2px_12px_rgba(0,0,0,0.9)]">
               Spectro-Photometer for the History of the Universe, Epoch of Reionization and Ices Explorer
             </p>
             <p className="text-base sm:text-lg text-neutral-300 leading-relaxed font-light max-w-4xl drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
-              NASA’s all-sky infrared observatory, mapped in 102 colors every six months. <span className="text-white font-normal">Spectra closes the loop:</span> spot a mover, an ice dip, or a spectrum, publish it in one tag, and it becomes a labeled sample in an open 102-channel PyTorch classifier you can train and download.
+              NASA’s all-sky infrared space observatory mapping more than 450 million galaxies and 100 million stars every six months in 102 colors of near-infrared light. Discover nearby moving worlds, cosmic water ice reservoirs, and the birth of the universe.
             </p>
 
             {/* Primary Action Button (NASA Signature Arrow-Circle CTA) */}
-            <div className="mt-12 flex flex-wrap items-center gap-4">
+            <div className="mt-12 lg:mt-14 flex flex-wrap items-center gap-4">
               <button
                 type="button"
                 onClick={onLaunchWorkstation}
@@ -91,59 +85,6 @@ export const MissionHero: React.FC<MissionHeroProps> = ({
               </a>
             </div>
 
-            {/* Community → AI loop: the product thesis, above the fold */}
-            <div className="mt-9 inline-flex max-w-full flex-wrap items-center gap-x-5 gap-y-3 rounded-2xl border border-sky-400/25 bg-black/60 px-5 py-4 backdrop-blur-md">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-                <span className="h-1.5 w-1.5 rounded-full bg-sky-400 animate-pulse" />
-                <span>Community → AI loop</span>
-                {loopStats.isDemo && (
-                  <span className="rounded-full border border-amber-400/40 bg-amber-400/10 px-2 py-0.5 text-[10px] font-medium normal-case tracking-normal text-amber-300">
-                    Demo data
-                  </span>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-neutral-200">
-                <button
-                  type="button"
-                  onClick={onLaunchWorkstation}
-                  className="rounded-full border border-neutral-700 px-3 py-1.5 hover:border-sky-400/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  Find
-                </button>
-                <span className="text-neutral-600" aria-hidden="true">→</span>
-                <button
-                  type="button"
-                  onClick={onOpenDiscussions ?? onLaunchWorkstation}
-                  className="rounded-full border border-neutral-700 px-3 py-1.5 hover:border-sky-400/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  Publish
-                </button>
-                <span className="text-neutral-600" aria-hidden="true">→</span>
-                <button
-                  type="button"
-                  onClick={onOpenAiStudio ?? onLaunchWorkstation}
-                  className="rounded-full border border-neutral-700 px-3 py-1.5 hover:border-sky-400/60 hover:text-white transition-colors cursor-pointer"
-                >
-                  Train
-                </button>
-                <span className="text-neutral-600" aria-hidden="true">→</span>
-                <a
-                  href="/admin/exports"
-                  className="rounded-full border border-neutral-700 px-3 py-1.5 hover:border-sky-400/60 hover:text-white transition-colors"
-                >
-                  Export
-                </a>
-              </div>
-
-              <div className="font-mono text-[11px] text-neutral-400">
-                <span className="text-white font-semibold">{formatCount(loopStats.communityLabels)}</span> labels
-                <span className="mx-1.5 text-neutral-700">·</span>
-                <span className="text-white font-semibold">{formatCount(loopStats.publicFindings)}</span> public findings
-                <span className="mx-1.5 text-neutral-700">·</span>
-                <span className="text-white font-semibold">{formatCount(loopStats.modelsTrained)}</span> models trained
-              </div>
-            </div>
           </div>
         </div>
 
