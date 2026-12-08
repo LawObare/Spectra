@@ -3,6 +3,7 @@ import { MissionHero } from './MissionHero';
 import { MajorDiscoveriesShowcase } from './MajorDiscoveriesShowcase';
 import { SciencePillarsSection } from './SciencePillarsSection';
 import { PatternPrimer } from './PatternPrimer';
+import { CommunityLearningSection } from './CommunityLearningSection';
 import { MajorDiscovery } from './MajorDiscoveriesData';
 import { NasaMeatballSvg } from './GlobalCommandHeader';
 
@@ -119,6 +120,9 @@ export const MissionLaunchpad: React.FC<MissionLaunchpadProps> = ({
       <MissionHero
         onLaunchWorkstation={() => onLaunchWorkstation('navigator')}
         onStartGuidedTour={onStartGuidedTour}
+      />
+
+      <CommunityLearningSection
         onOpenDiscussions={() => onLaunchWorkstation('discussions')}
         onOpenAiStudio={onOpenAiStudio}
       />
@@ -139,94 +143,6 @@ export const MissionLaunchpad: React.FC<MissionLaunchpadProps> = ({
 
       {/* 4. Citizen Science Discovery Pattern Primer */}
       <PatternPrimer />
-
-      {/* 5. Public findings → AI training loop (core product differentiator) */}
-      <section
-        id="community-ai"
-        className="w-full py-16 px-6 lg:px-12 text-white"
-        aria-labelledby="community-ai-heading"
-      >
-        <div className="max-w-7xl mx-auto">
-          <div className="max-w-3xl mb-10">
-            <div className="flex items-center gap-2 mb-2">
-              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-              <span className="text-xs font-semibold tracking-wider uppercase text-sky-400">
-                Spectra Differentiator
-              </span>
-            </div>
-            <h2
-              id="community-ai-heading"
-              className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white"
-            >
-              Public findings train the AI
-            </h2>
-            <p className="text-sm sm:text-base text-neutral-400 mt-3 leading-relaxed">
-              Spectra is not a one-way viewer. Every tagged mover, spectrum verdict, and ice note
-              you publish becomes labeled training fuel for Spectra AI Studio—so the next explorer
-              gets a smarter 102-channel sky classifier built from community eyes, not private data silos.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8 md:gap-6 mb-10">
-            <div className="relative md:pr-6 md:border-r md:border-neutral-800">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 mb-2">
-                01 · Explore
-              </p>
-              <h3 className="text-lg font-bold text-white mb-2">Find something real</h3>
-              <p className="text-sm text-neutral-300 leading-relaxed">
-                Blink multi-epoch cutouts, read 102-band barcodes, and map ice dips on live SPHEREx patches.
-              </p>
-            </div>
-            <div className="relative md:px-6 md:border-r md:border-neutral-800">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 mb-2">
-                02 · Publish
-              </p>
-              <h3 className="text-lg font-bold text-white mb-2">Share a public finding</h3>
-              <p className="text-sm text-neutral-300 leading-relaxed">
-                Post coordinates, tags, and verdicts in Discussions. Moderator-verified notes rise in the live feed.
-              </p>
-            </div>
-            <div className="md:pl-6">
-              <p className="text-[11px] font-mono uppercase tracking-wider text-neutral-500 mb-2">
-                03 · Train
-              </p>
-              <h3 className="text-lg font-bold text-white mb-2">Teach the sky classifier</h3>
-              <p className="text-sm text-neutral-300 leading-relaxed">
-                Pull community-labeled samples into AI Studio class cards, train a real PyTorch model on CPU, and export Community Product weights.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <button
-              type="button"
-              onClick={() => onLaunchWorkstation('discussions')}
-              className="inline-flex items-center gap-2 rounded-full bg-sky-500/15 border border-sky-400/40 hover:bg-sky-500/25 text-sky-100 px-5 py-3 text-sm font-semibold transition-colors"
-            >
-              Browse public findings
-              <span aria-hidden="true">→</span>
-            </button>
-            {onOpenAiStudio && (
-              <button
-                type="button"
-                onClick={onOpenAiStudio}
-                className="inline-flex items-center gap-2 rounded-full border border-neutral-700 bg-neutral-950/70 hover:bg-neutral-900 text-neutral-100 px-5 py-3 text-sm font-medium transition-colors"
-              >
-                Open Spectra AI Studio
-              </button>
-            )}
-            {onStartGuidedTour && (
-              <button
-                type="button"
-                onClick={onStartGuidedTour}
-                className="inline-flex items-center gap-2 text-sm text-neutral-400 hover:text-white transition-colors px-2 py-3"
-              >
-                See the loop in the guided tour
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
 
       {/* 6. Production NASA Footer */}
       <footer className="w-full py-12 px-6 lg:px-12 text-xs text-neutral-500">
@@ -279,7 +195,7 @@ export const MissionLaunchpad: React.FC<MissionLaunchpadProps> = ({
         </div>
 
         <div className="max-w-7xl mx-auto mt-8 pt-6 border-t border-neutral-900/80 text-center text-[10px] text-neutral-600">
-          This portal provides access to NASA SPHEREx All-Sky Spectral Survey data products. Public community findings help train Spectra’s open sky classifiers and are labeled Community Product—not NASA endorsement. Built for researchers, citizen scientists, and students worldwide.
+          This portal provides access to NASA SPHEREx All-Sky Spectral Survey data products. Every exported artifact is labeled Community Product—not NASA endorsement. Built for researchers, citizen scientists, and students worldwide.
         </div>
       </footer>
       </div>

@@ -15,7 +15,7 @@ export const PatternPrimer: React.FC = () => {
             How to Hunt the Infrared Sky
           </h2>
           <p className="text-sm sm:text-base text-neutral-400 mt-2">
-            SPHEREx captures images of the entire sky every six months. Learn how to distinguish true cosmic movers from variable stars and false artifacts using our time-domain difference subtraction—then publish what you spot so those public labels can train Spectra’s sky AI.
+            SPHEREx captures images of the entire sky every six months. Learn how to distinguish true cosmic movers from variable stars and false artifacts using our time-domain difference subtraction.
           </p>
         </div>
 
