@@ -37,7 +37,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     placement: 'center',
     title: 'See What Human Eyes Cannot: 102 Invisible Colors',
     description:
-      'Human eyes only see a tiny sliver of light (0.4–0.7 microns). NASA\'s SPHEREx space telescope sees 7× redder (0.75–5.0 µm — millionths of a meter), piercing thick Milky Way dust like night-vision goggles and splitting every star into 102 infrared "barcodes". Track A spots moving or flashing objects and unmasks what they are; Ice Studio hunts frozen ocean ingredients in dark space clouds.',
+      'Human eyes only see a tiny sliver of light (0.4–0.7 microns). NASA\'s SPHEREx space telescope sees 7× redder (0.75–5.0 µm — millionths of a meter), piercing thick Milky Way dust like night-vision goggles and splitting every star into 102 infrared "barcodes". Track A spots moving or flashing objects and unmasks what they are; Ice Studio hunts frozen ocean ingredients in dark space clouds. Everything you publish publicly can later train Spectra\'s open sky AI.',
     tryHint: 'No astronomy background needed—every view translates raw space data into plain human clues.',
   },
   {
@@ -283,9 +283,10 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     tab: 'discussions',
     targetSelector: '[data-tour="forum-feed-composer"]',
     placement: 'bottom',
-    title: 'Log Your Discovery & Compare With Other Explorers',
+    title: 'Log Your Discovery & Feed the Training Loop',
     description:
-      'Publish a field note with your sky coordinates and cutout snapshot automatically attached, tag what you spotted (#mover, #variable, #ice_source), or filter the live feed for Moderator Verified finds nearby.',
+      'Publish a field note with your sky coordinates and cutout snapshot automatically attached, tag what you spotted (#mover, #variable, #ice_source), or filter the live feed for Moderator Verified finds nearby. Those public tags are not just chat—they become labeled examples the community can pull into Spectra AI Studio.',
+    tryHint: 'A tagged finding today is a training sample tomorrow.',
   },
   {
     id: 'forum-admin-bridge',
@@ -295,9 +296,9 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     routePrefix: '/explore',
     tab: 'discussions',
     placement: 'center',
-    title: 'Explore Complete — Step Inside Spectra AI Studio (/admin)',
+    title: 'Public Eyes → Trained Models — Enter Spectra AI Studio',
     description:
-      'Every sky object you inspect can teach Spectra\'s AI! Behind the public sky tools sits Spectra AI Studio (/admin)—a visual Teachable-Machine-style workspace where you collect real sky samples into class cards, train a 102-color classifier in seconds, test live on sky cutouts, review uncertain stars, and export your model.',
+      'This is Spectra\'s core loop: public findings train AI. Behind the sky tools sits Spectra AI Studio (/admin)—a Teachable-Machine-style workspace where community-labeled stars become class-card samples, you train a real 102-color PyTorch classifier in seconds on CPU, test live on cutouts, review uncertain targets, and export Community Product models (.pt) plus astronomy data products.',
     tryHint: 'Jump straight into /admin anytime with Alt+A.',
     ctaNextLabel: 'Go to AI Studio & Continue Tour →',
     secondaryFinishLabel: 'Finish Explore Tour',
@@ -315,8 +316,8 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     placement: 'right',
     title: 'AI Studio 1/5: Collect Sky Examples in Class Cards',
     description:
-      'Each sky category lives in its own draggable card. Click + Add Sky Sample to pick real stars from any installed sky cutout, rename any class inline, remove classes you don\'t need (×), drag cards anywhere on the canvas, or click + Add a Class at the bottom to create new categories.',
-    tryHint: 'Need starter data? Click "Seed Demo (60)" in the top bar to load physics-simulated spectra.',
+      'Each sky category lives in its own draggable card. Click + Add Sky Sample to pull real stars from installed cutouts—including objects the community already tagged in Discussions. Rename classes inline, remove ones you do not need (×), drag cards on the canvas, or click + Add a Class to invent new categories from public finds.',
+    tryHint: 'Need starter data? Click "Seed Demo (60)" in the top bar—or keep adding real community-labeled sky samples.',
   },
   {
     id: 'admin-train-card',
@@ -327,9 +328,9 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     routePath: '/admin/studio',
     targetSelector: '[data-tour="studio-train-card"]',
     placement: 'bottom',
-    title: 'AI Studio 2/5: Train & Manage Real PyTorch Models',
+    title: 'AI Studio 2/5: Train Models on Community Sky Labels',
     description:
-      'Every class card wires into this Training card. Click Train Model to train a real PyTorch 102-color classifier on CPU in seconds—watch Validation Accuracy (green) climb and Loss (blue) drop live. Saved checkpoints stay in Postgres where you can switch between them, download .pt weights, Delete old runs, or click Reset Model to start fresh.',
+      'Every class card—filled from public findings and your own picks—wires into this Training card. Click Train Model to train a real PyTorch 102-color classifier on CPU in seconds—watch Validation Accuracy (green) climb and Loss (blue) drop live. Saved checkpoints stay in Postgres where you can switch between them, download .pt weights, Delete old runs, or click Reset Model to start fresh.',
     tryHint: 'Want to adjust epochs, learning rate, or LoRA fine-tuning? Expand the Advanced drawer.',
   },
   {
@@ -369,7 +370,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     placement: 'center',
     title: 'AI Studio 5/5: Export Models (.pt) & Data Products',
     description:
-      'You\'re now in Export Data & Models. Download your trained PyTorch .pt model checkpoints or export Community Data Products in standard astronomy formats (CSV, JSON, VOTable XML, and FITS). Click Sky Explorer top-right anytime to return to the public sky tools.',
+      'You\'re now in Export Data & Models. Download PyTorch .pt checkpoints trained on community-labeled sky samples, or export Community Data Products (CSV, JSON, VOTable XML, FITS)—explicitly labeled Community Product, not NASA endorsement. Click Sky Explorer top-right anytime to return to the public loop: find → publish → train again.',
   },
 ];
 
