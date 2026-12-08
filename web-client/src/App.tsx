@@ -248,6 +248,7 @@ export const PublicExplorerPortal: React.FC = () => {
               setTab('navigator');
               useWalkthroughStore.getState().startFullTour();
             }}
+            onOpenAiStudio={() => navigate('/admin/studio')}
           />
         ) : (
           <Suspense
@@ -297,6 +298,7 @@ const LandingMissionPage: React.FC = () => {
       onLaunchWorkstation={handleLaunchWorkstation}
       onSelectDiscovery={handleSelectDiscovery}
       onStartGuidedTour={() => navigate('/explore?tab=navigator&tour=welcome')}
+      onOpenAiStudio={() => navigate('/admin/studio')}
     />
   );
 };
